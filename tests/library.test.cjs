@@ -24,6 +24,9 @@ test('imports, deduplicates, reopens progress, and removes only the local copy',
   const input = path.join(root, '测试书.txt');
   fs.writeFileSync(input, '第一章 灯下\r\n第一段\r\n\r\n第二段\r\n第二章 夜读\r\n结束');
   let library = new Library(path.join(root, 'profile'));
+  assert.equal(library.data.settings.readerLayout, 'text');
+  assert.equal(library.data.settings.backgroundOpacity, 0);
+  assert.equal(library.data.settings.showMode, 'doubleclick');
   const { book, duplicate } = await library.importTxt(input, 'auto');
   assert.equal(duplicate, false);
   assert.equal(book.title, '测试书');
@@ -31,8 +34,13 @@ test('imports, deduplicates, reopens progress, and removes only the local copy',
   assert.equal(library.list().length, 1);
   assert.deepEqual(library.page(book.id, 3, 8).lines, ['第二章 夜读', '结束']);
   library.record(book.id, 3, true);
+  delete library.data.settings.readerLayout;
+  library.data.settings.showMode = 'always';
+  library.save();
   library = new Library(path.join(root, 'profile'));
   assert.equal(library.list()[0].line, 3);
+  assert.equal(library.data.settings.readerLayout, 'panel');
+  assert.equal(library.data.settings.showMode, 'always');
   assert.throws(() => library.content('../library'), /找不到/);
   library.remove(book.id);
   assert.equal(library.list().length, 0);
