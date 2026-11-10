@@ -1,8 +1,8 @@
 const api = window.localReader;
 const $ = id => document.getElementById(id);
-let books = [], settings, schemes;
+let books = [], settings, schemes, ghostReading;
 const actions = ['boss', 'quit', 'previous', 'next', 'up', 'down'];
-const fields = ['theme','background','foreground','fontSize','lineHeight','pageSize','opacity','textOpacity','backgroundOpacity','showMode','alwaysOnTop','taskbar','autoDock','globalKeys','openAtLogin'];
+const fields = ['readerLayout','theme','background','foreground','fontSize','lineHeight','pageSize','opacity','textOpacity','backgroundOpacity','showMode','alwaysOnTop','taskbar','autoDock','globalKeys','openAtLogin'];
 const notice = (message, error = false) => {
   $('notice').textContent = message;
   $('notice').hidden = !message;
@@ -44,7 +44,7 @@ function render() {
   }
 }
 async function refresh() {
-  ({ books, settings, schemes } = await api.library()); render();
+  ({ books, settings, schemes, ghostReading } = await api.library()); render();
 }
 async function openBook(id) { try { await api.openBook(id); } catch (err) { notice(err.message, true); } }
 async function importBooks() {
@@ -64,15 +64,20 @@ async function importBooks() {
 }
 const form = $('settings-form');
 const field = name => form.elements.namedItem(name);
+function fillSettings(values) {
+  for (const [name, value] of Object.entries(values)) {
+    if (!fields.includes(name)) continue;
+    const el = field(name);
+    if (el.type === 'checkbox') el.checked = value; else el.value = value;
+  }
+}
 function openSettings() {
   if (!settings) return;
-  for (const name of fields) {
-    const el = field(name);
-    if (el.type === 'checkbox') el.checked = settings[name]; else el.value = settings[name];
-  }
+  fillSettings(settings);
   for (const name of actions) field(`key-${name}`).value = settings.shortcuts[name];
   $('settings').showModal();
 }
+$('ghost-preset').addEventListener('click', () => fillSettings(ghostReading));
 field('theme').addEventListener('change', () => {
   const theme = schemes?.[field('theme').value];
   if (theme) { field('background').value = theme.background; field('foreground').value = theme.foreground; }
