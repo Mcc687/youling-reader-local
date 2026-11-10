@@ -43,11 +43,30 @@ app.whenReady().then(async () => {
   await click(shelf, 'import');
   await until(() => js(shelf, 'document.querySelectorAll(".book-card").length === 1'), '导入 TXT');
   await capture(shelf, 'shelf-book');
+  await js(shelf, 'document.querySelector(".book-cover").click()');
+  await until(() => find('reader')?.isVisible(), '打开默认透明浮窗');
+  const reader = find('reader');
+  await until(() => js(reader, 'document.body.dataset.readerLayout === "text" && !!document.querySelector("#lines p")'), '仅正文布局');
+  assert.equal(await js(reader, 'getComputedStyle(document.querySelector("#reader-top")).display'), 'none');
+  assert.equal(await js(reader, 'getComputedStyle(document.querySelector("#surface")).backgroundColor'), 'rgba(37, 38, 33, 0)');
+  await js(reader, `(() => {
+    const surface = document.querySelector('#surface');
+    surface.dispatchEvent(new MouseEvent('mouseenter'));
+    surface.dispatchEvent(new MouseEvent('mouseleave'));
+    surface.dispatchEvent(new MouseEvent('mouseenter'));
+  })()`);
+  assert.equal(await js(reader, 'document.querySelector("#surface").classList.contains("veiled")'), true);
+  assert.equal(await js(reader, 'document.querySelector("#veil").textContent'), '');
+  await js(reader, 'document.querySelector("#veil").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }))');
+  assert.equal(await js(reader, 'document.querySelector("#surface").classList.contains("veiled")'), false);
+  await js(reader, 'window.localReader.showShelf()');
+  await until(() => shelf.isVisible(), '返回书架以切换布局');
   await click(shelf, 'nav-settings');
   await until(() => js(shelf, 'document.querySelector("#settings").open'), '打开设置');
   await capture(shelf, 'settings');
   await js(shelf, `(() => {
     const f=document.querySelector('#settings-form').elements;
+    f.readerLayout.value='panel'; f.showMode.value='always'; f.backgroundOpacity.value='100';
     f.theme.value='paper'; f.theme.dispatchEvent(new Event('change'));
     f.pageSize.value='8'; f.autoDock.checked=true; f.globalKeys.checked=true;
     for(const key of ['quit','previous','next','up','down']) f.namedItem('key-'+key).value='';
@@ -58,7 +77,6 @@ app.whenReady().then(async () => {
   assert.equal(globalShortcut.isRegistered('Alt+Shift+F10'), true);
   await js(shelf, 'document.querySelector(".book-cover").click()');
   await until(() => find('reader')?.isVisible(), '打开阅读浮窗');
-  const reader = find('reader');
   await until(() => js(reader, 'document.querySelectorAll("#lines p").length === 8'), '渲染正文');
   assert.equal(await js(reader, 'document.querySelector("#lines b") === null'), true);
   assert.equal(await js(reader, 'document.querySelectorAll("#lines p")[1].textContent'), '<b>这是文本，不是 HTML</b>');

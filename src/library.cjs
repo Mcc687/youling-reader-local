@@ -11,18 +11,23 @@ const schemes = Object.freeze({
   contrast: { background: '#101820', foreground: '#f4f7fa' },
 });
 const shortcuts = Object.freeze({ boss: 'Alt+`', previous: 'Left', next: 'Right', up: 'Up', down: 'Down', quit: 'Ctrl+`' });
-const defaults = Object.freeze({
-  theme: 'dusk', ...schemes.dusk, opacity: 100, textOpacity: 100, backgroundOpacity: 100,
-  fontSize: 19, lineHeight: 175, pageSize: 16, alwaysOnTop: true, taskbar: false,
-  autoDock: false, showMode: 'always', globalKeys: false, openAtLogin: false, shortcuts,
+const panelReading = Object.freeze({
+  readerLayout: 'panel', theme: 'dusk', ...schemes.dusk, opacity: 100, textOpacity: 100, backgroundOpacity: 100,
+  fontSize: 19, lineHeight: 175, pageSize: 16, alwaysOnTop: true, taskbar: false, autoDock: false, showMode: 'always',
+});
+const ghostReading = Object.freeze({
+  ...panelReading, readerLayout: 'text', theme: 'custom', foreground: '#353535', backgroundOpacity: 0,
+  textOpacity: 64, fontSize: 15, lineHeight: 130, showMode: 'doubleclick',
 });
 const bounded = (n, lo, hi, fallback) => Number.isFinite(n) ? Math.max(lo, Math.min(hi, Math.trunc(n))) : fallback;
 const color = (x, fallback) => typeof x === 'string' && /^#[0-9a-f]{6}$/i.test(x) ? x : fallback;
 
 function normalizeSettings(raw = {}) {
   if (!raw || typeof raw !== 'object') raw = {};
+  const defaults = raw.readerLayout === 'panel' ? panelReading : ghostReading;
   const keys = raw.shortcuts && typeof raw.shortcuts === 'object' ? raw.shortcuts : {};
   return {
+    readerLayout: defaults.readerLayout,
     theme: Object.hasOwn(schemes, raw.theme) || raw.theme === 'custom' ? raw.theme : defaults.theme,
     background: color(raw.background, defaults.background), foreground: color(raw.foreground, defaults.foreground),
     opacity: bounded(raw.opacity, 20, 100, defaults.opacity),
@@ -32,7 +37,7 @@ function normalizeSettings(raw = {}) {
     lineHeight: bounded(raw.lineHeight, 110, 260, defaults.lineHeight),
     pageSize: bounded(raw.pageSize, 4, 40, defaults.pageSize),
     alwaysOnTop: raw.alwaysOnTop !== false, taskbar: raw.taskbar === true, autoDock: raw.autoDock === true,
-    showMode: ['always', 'hover', 'doubleclick', 'icon', 'hide'].includes(raw.showMode) ? raw.showMode : 'always',
+    showMode: ['always', 'hover', 'doubleclick', 'icon', 'hide'].includes(raw.showMode) ? raw.showMode : defaults.showMode,
     globalKeys: raw.globalKeys === true, openAtLogin: raw.openAtLogin === true,
     shortcuts: Object.fromEntries(Object.entries(shortcuts).map(([k, d]) => {
       const v = keys[k];
@@ -86,7 +91,9 @@ class Library {
         fs.renameSync(this.file, path.join(root, `library-recovery-${Date.now()}.json`));
       }
     }
-    this.data = { books: [], settings: normalizeSettings(previous?.settings), bounds: previous?.bounds ?? null };
+    const saved = previous?.settings;
+    const settings = saved && !Object.hasOwn(saved, 'readerLayout') ? { ...saved, readerLayout: 'panel' } : saved;
+    this.data = { books: [], settings: normalizeSettings(settings), bounds: previous?.bounds ?? null };
     for (const b of Array.isArray(previous?.books) ? previous.books : []) {
       if (b && typeof b.id === 'string' && ID.test(b.id) && typeof b.title === 'string' && Number.isInteger(b.total) && b.total > 0) {
         this.data.books.push({ ...b, line: bounded(b.line, 0, b.total - 1, 0) });
@@ -173,4 +180,4 @@ class Library {
   }
 }
 
-module.exports = { Library, decodeTxt, splitLines, findChapters, normalizeSettings, schemes };
+module.exports = { Library, decodeTxt, splitLines, findChapters, normalizeSettings, schemes, ghostReading };

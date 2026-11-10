@@ -1,8 +1,10 @@
 const api = window.localReader;
 const $ = id => document.getElementById(id);
 let book, settings, page, line = 0, request = 0, chapterData = [], saveTimer, pendingSave;
-let wasInside = false, resizing = null, scrollPauseUntil = 0;
+let wasInside = false, resizing = null, drag = null, menuOpen = false;
+let scrollPauseUntil = 0, wheelPageUntil = 0;
 const area = $('reading');
+const surface = $('surface');
 const showError = err => { $('read-error').hidden = false; $('read-error').textContent = err.message || String(err); };
 const run = promise => Promise.resolve(promise).catch(showError);
 function rgba(hex, alpha) {
@@ -11,6 +13,7 @@ function rgba(hex, alpha) {
 }
 function applySettings(value) {
   settings = value;
+  document.body.dataset.readerLayout = value.readerLayout;
   const style = document.body.style;
   style.setProperty('--read-bg', rgba(value.background, value.backgroundOpacity));
   style.setProperty('--read-fg', rgba(value.foreground, value.textOpacity));
@@ -65,9 +68,12 @@ async function useBook(state) {
   await jumpTo(book.line, { save: false });
 }
 function turnPage(direction) {
-  if (!page || !book) return;
-  if (direction > 0 && page.start + page.lines.length < book.total) run(jumpTo(page.start + page.lines.length));
-  if (direction < 0 && page.start > 0) run(jumpTo(Math.max(0, page.start - settings.pageSize)));
+  if (!page || !book) return false;
+  const next = page.start + page.lines.length;
+  if (direction > 0 && next < book.total) run(jumpTo(next));
+  else if (direction < 0 && page.start > 0) run(jumpTo(Math.max(0, page.start - settings.pageSize)));
+  else return false;
+  return true;
 }
 function stepLine(direction) { if (book) run(jumpTo(line + direction)); }
 area.addEventListener('scroll', () => {
@@ -76,24 +82,35 @@ area.addEventListener('scroll', () => {
   const first = Array.from($('lines').children).find(p => p.getBoundingClientRect().bottom > top + 9);
   if (first && Number(first.dataset.line) !== line) { line = Number(first.dataset.line); updateProgress(); scheduleSave(); }
 }, { passive: true });
+area.addEventListener('wheel', event => {
+  if (settings?.readerLayout !== 'text' || !event.deltaY) return;
+  const atEdge = event.deltaY > 0
+    ? area.scrollTop + area.clientHeight >= area.scrollHeight - 1
+    : area.scrollTop <= 0;
+  if (!atEdge) return;
+  event.preventDefault();
+  const now = performance.now();
+  if (now >= wheelPageUntil && turnPage(Math.sign(event.deltaY))) wheelPageUntil = now + 250;
+}, { passive: false });
 
 function unveil() {
-  $('surface').classList.remove('veiled'); $('veil').hidden = true;
+  surface.classList.remove('veiled'); $('veil').hidden = true;
 }
 function veil() {
-  $('surface').classList.add('veiled'); $('veil').hidden = false;
-  $('veil').textContent = settings.showMode === 'doubleclick' ? '双击继续阅读' : '';
+  surface.classList.add('veiled'); $('veil').hidden = false;
+  $('veil').textContent = settings.readerLayout === 'panel' && settings.showMode === 'doubleclick' ? '双击继续阅读' : '';
 }
-$('surface').addEventListener('mouseenter', () => {
+surface.addEventListener('mouseenter', () => {
   wasInside = true;
   if (settings?.showMode === 'hover') unveil();
 });
-$('surface').addEventListener('mouseleave', () => {
-  if (!settings || !wasInside || resizing || $('chapter-dialog').open || $('jump-dialog').open) return;
+function leaveReader() {
+  if (!settings || !wasInside || resizing || drag || menuOpen || $('chapter-dialog').open || $('jump-dialog').open) return;
   wasInside = false;
   if (settings.showMode === 'hover' || settings.showMode === 'doubleclick') veil();
   run(api.idle());
-});
+}
+surface.addEventListener('mouseleave', leaveReader);
 $('veil').addEventListener('dblclick', unveil);
 $('veil').addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') unveil(); });
 $('collapsed').addEventListener('click', () => run(api.expand()));
@@ -102,6 +119,26 @@ api.onCollapse(kind => {
   if (!kind) unveil();
 });
 api.onReveal(() => { wasInside = false; unveil(); });
+
+area.addEventListener('pointerdown', event => {
+  if (settings?.readerLayout !== 'text' || event.button !== 0 || !event.isPrimary) return;
+  drag = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, moving: false, pending: false };
+  area.setPointerCapture(event.pointerId);
+});
+area.addEventListener('pointermove', event => {
+  const current = drag;
+  if (!current || event.pointerId !== current.pointerId || !(event.buttons & 1)) return;
+  if (!current.moving && Math.hypot(event.clientX - current.x, event.clientY - current.y) < 4) return;
+  current.moving = true;
+  if (current.pending) return;
+  current.pending = true;
+  run(api.move(current.x, current.y).finally(() => { current.pending = false; }));
+});
+area.addEventListener('lostpointercapture', event => {
+  if (drag?.pointerId !== event.pointerId) return;
+  drag = null;
+  if (event.clientX < 0 || event.clientY < 0 || event.clientX >= window.innerWidth || event.clientY >= window.innerHeight) leaveReader();
+});
 const grip = $('resize');
 grip.addEventListener('pointerdown', event => {
   resizing = { x: event.screenX, y: event.screenY, width: window.outerWidth, height: window.outerHeight };
@@ -135,7 +172,9 @@ function openJump() {
 }
 function handleKey(action) {
   if ($('chapter-dialog').open || $('jump-dialog').open) return;
-  if (action === 'previous') turnPage(-1);
+  if (action === 'chapters') { unveil(); run(openChapters()); }
+  else if (action === 'jump') { unveil(); openJump(); }
+  else if (action === 'previous') turnPage(-1);
   else if (action === 'next') turnPage(1);
   else if (action === 'up') stepLine(-1);
   else if (action === 'down') stepLine(1);
@@ -144,8 +183,8 @@ document.addEventListener('keydown', e => {
   if (e.altKey || e.ctrlKey || e.metaKey || $('chapter-dialog').open || $('jump-dialog').open) return;
   const map = { ArrowLeft:'previous', PageUp:'previous', ArrowRight:'next', PageDown:'next', ArrowUp:'up', ArrowDown:'down' };
   if (Object.hasOwn(map, e.key)) { e.preventDefault(); return handleKey(map[e.key]); }
-  if (e.key.toLowerCase() === 'c') run(openChapters());
-  if (e.key.toLowerCase() === 'g') openJump();
+  if (e.key.toLowerCase() === 'c') handleKey('chapters');
+  if (e.key.toLowerCase() === 'g') handleKey('jump');
   if (e.key.toLowerCase() === 'b') run(showShelf());
   if (e.key === 'Escape') run(hide());
 });
@@ -159,7 +198,12 @@ $('jump-close').onclick = () => $('jump-dialog').close();
 $('jump-range').oninput = () => { $('jump-line').value = $('jump-range').value; };
 $('jump-line').oninput = () => { $('jump-range').value = $('jump-line').value; };
 $('jump-form').onsubmit = e => { e.preventDefault(); const target = $('jump-line').valueAsNumber; if (Number.isFinite(target)) { $('jump-dialog').close(); run(jumpTo(target - 1)); } };
-document.addEventListener('contextmenu', e => { if (e.target.tagName !== 'INPUT') { e.preventDefault(); run(api.menu()); } });
+document.addEventListener('contextmenu', event => {
+  if (event.target.closest('input, dialog')) return;
+  event.preventDefault();
+  menuOpen = true;
+  run(api.menu().finally(() => { menuOpen = false; }));
+});
 document.addEventListener('visibilitychange', () => { if (document.hidden) run(flushSave()); });
 api.onBook(state => run(useBook(state)));
 api.onSettings(value => { const old = settings?.pageSize; applySettings(value); if (book && old !== value.pageSize) run(jumpTo(line, { save:false })); });
