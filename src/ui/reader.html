@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>阅读浮窗 · 幽灵阅读器</title><link rel="icon" href="icon.svg"><link rel="stylesheet" href="style.css"><script defer src="reader.js"></script></head>
+<body class="reader-body">
+  <div class="reader-surface" id="surface">
+    <header class="reader-top" id="reader-top"><div class="reader-label"><img src="icon.svg" alt=""><strong id="title">正在打开…</strong></div><div class="reader-actions">
+      <button id="chapters" title="目录 (C)">目录</button><button id="shelf" title="返回书架 (B)">书架</button><button id="hide" aria-label="隐藏到托盘" title="隐藏到托盘 (Esc)">−</button>
+    </div></header>
+    <main class="reading-area" id="reading" tabindex="0" aria-label="书籍正文"><div id="lines"></div><p id="read-error" role="status" hidden></p></main>
+    <footer class="reader-bottom"><button id="prev" title="上一页 (←)">← 上一页</button><button class="progress-button" id="jump" title="跳转进度 (G)"><span id="progress">0%</span><small id="location">—</small></button><button id="next" title="下一页 (→)">下一页 →</button></footer>
+    <button id="resize" class="resize-grip" title="拖动调整窗口大小" aria-label="拖动调整窗口大小" tabindex="-1"></button>
+    <button id="veil" class="reader-veil" aria-label="恢复阅读" hidden>双击继续阅读</button>
+  </div>
+  <button id="collapsed" class="reader-collapsed" aria-label="展开阅读浮窗" title="展开阅读浮窗" hidden><img src="icon.svg" alt=""><span>展开</span></button>
+  <dialog id="chapter-dialog" class="reader-dialog" aria-labelledby="chapter-title"><div class="reader-dialog-title"><h2 id="chapter-title">章节目录</h2><button id="chapter-close" class="square" aria-label="关闭目录">×</button></div><input id="chapter-search" type="search" placeholder="搜索章节" aria-label="搜索章节"><p id="chapter-count"></p><div id="chapter-list" class="chapter-list"></div></dialog>
+  <dialog id="jump-dialog" class="reader-dialog" aria-labelledby="jump-title"><form id="jump-form"><div class="reader-dialog-title"><h2 id="jump-title">跳转阅读进度</h2><button id="jump-close" class="square" type="button" aria-label="关闭跳转">×</button></div><label>段落编号 <input id="jump-line" type="number" min="1" required></label><input id="jump-range" type="range" min="1" value="1" aria-label="阅读进度"><button class="primary" type="submit">前往</button></form></dialog>
+</body></html>

@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>书架 · 幽灵阅读器</title><link rel="icon" href="icon.svg"><link rel="stylesheet" href="style.css"><script defer src="library.js"></script></head>
+<body class="shelf-body">
+  <aside class="shelf-rail">
+    <div class="brand"><img src="icon.svg" alt=""><div><b>幽灵阅读器</b><small>LOCAL EDITION</small></div></div>
+    <div class="rail-nav"><span class="rail-label">工作台</span><button type="button" class="rail-active" id="nav-books"><span aria-hidden="true">▤</span> 本地书架</button><button type="button" id="nav-settings"><span aria-hidden="true">⚙</span> 阅读设置</button></div>
+    <div class="rail-end"><div class="privacy"><i></i> 离线模式</div><p>书籍与阅读进度<br>保留在此设备</p><button class="text-button" id="data-folder">打开数据目录 ↗</button><small>WINDOWS / 1.0.0</small></div>
+  </aside>
+  <main class="shelf-main">
+    <header class="shelf-header"><div><p class="overline">我的阅读空间</p><h1>本地书架<span>.</span></h1><p class="intro">收下想读的文字，随时从上次的位置继续。</p></div>
+      <div class="import-bar"><label class="sr-only" for="encoding">导入编码</label><select id="encoding" title="文件编码"><option value="auto">自动编码</option><option value="utf-8">UTF-8</option><option value="gb18030">GBK / GB18030</option><option value="utf-16le">UTF-16 LE</option><option value="utf-16be">UTF-16 BE</option></select><button class="primary" id="import">＋ 导入 TXT</button></div>
+    </header>
+    <div class="shelf-toolbar"><h2>全部书籍 <span id="count">0</span></h2><label class="search"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="按书名搜索" aria-label="按书名搜索"></label></div>
+    <p class="notice" id="notice" role="status" hidden></p>
+    <div id="book-grid" class="book-grid" aria-live="polite"></div>
+    <section id="empty" class="empty" hidden><div class="empty-icon" aria-hidden="true">▤</div><h3 id="empty-title">书架还空着</h3><p id="empty-copy">导入一本 TXT，让阅读从这里开始。</p><button class="secondary" id="empty-import">选择 TXT 文件</button></section>
+  </main>
+  <dialog id="settings" class="settings-dialog" aria-labelledby="settings-title">
+    <form id="settings-form">
+      <header><div><p class="overline">个性化</p><h2 id="settings-title">阅读设置</h2></div><button class="square" type="button" id="cancel-settings" aria-label="关闭设置">×</button></header>
+      <div class="settings-content">
+        <section><h3>01 <span>文字与配色</span></h3>
+          <div class="settings-grid">
+            <label>主题<select name="theme"><option value="dusk">暮色</option><option value="paper">暖纸</option><option value="mist">薄雾</option><option value="contrast">深海</option><option value="custom">自定义</option></select></label>
+            <label>字号<input type="number" name="fontSize" min="12" max="42" required></label>
+            <label>背景色<input type="color" name="background"></label><label>文字色<input type="color" name="foreground"></label>
+            <label>行高（%）<input type="number" name="lineHeight" min="110" max="260" required></label><label>每页段落<input type="number" name="pageSize" min="4" max="40" required></label>
+            <label>文字不透明度（%）<input type="number" name="textOpacity" min="5" max="100" required></label><label>背景不透明度（%）<input type="number" name="backgroundOpacity" min="0" max="100" required></label>
+          </div>
+        </section>
+        <section><h3>02 <span>阅读浮窗</span></h3><div class="settings-grid">
+          <label>鼠标移出时<select name="showMode"><option value="always">保持显示</option><option value="hover">悬停显示正文</option><option value="doubleclick">双击恢复正文</option><option value="icon">缩成浮动图标</option><option value="hide">隐藏到托盘</option></select></label>
+          <label>窗口不透明度（%）<input type="number" name="opacity" min="20" max="100" required></label>
+          <label class="check"><input type="checkbox" name="alwaysOnTop"> 窗口置顶</label><label class="check"><input type="checkbox" name="autoDock"> 靠近左右边缘时收起</label>
+          <label class="check"><input type="checkbox" name="taskbar"> 浮窗显示在任务栏</label><label class="check"><input type="checkbox" name="openAtLogin"> 登录 Windows 时启动</label>
+        </div></section>
+        <section><h3>03 <span>快捷键</span></h3><label class="check"><input type="checkbox" name="globalKeys"> 启用全局快捷键</label>
+          <p class="muted">全局快捷键在其他应用中也会生效；留空可禁用单个快捷键。</p><div class="settings-grid">
+            <label>显示／隐藏<input name="key-boss" maxlength="38" spellcheck="false"></label><label>退出应用<input name="key-quit" maxlength="38" spellcheck="false"></label>
+            <label>上一页<input name="key-previous" maxlength="38" spellcheck="false"></label><label>下一页<input name="key-next" maxlength="38" spellcheck="false"></label>
+            <label>向上一段<input name="key-up" maxlength="38" spellcheck="false"></label><label>向下一段<input name="key-down" maxlength="38" spellcheck="false"></label>
+          </div>
+        </section>
+      </div>
+      <footer><button class="secondary" type="button" id="cancel-footer">取消</button><button class="primary" type="submit" id="save-settings">保存设置</button></footer>
+    </form>
+  </dialog>
+</body></html>

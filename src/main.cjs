@@ -1,0 +1,252 @@
+const { app, BrowserWindow, dialog, globalShortcut, Menu, nativeImage, protocol, screen, session, Tray, ipcMain, shell } = require('electron');
+const fs = require('node:fs');
+const path = require('node:path');
+const { Library, normalizeSettings, schemes } = require('./library.cjs');
+
+app.setName('Youling Reader Local');
+app.setAppUserModelId('local.youling.reader');
+app.commandLine.appendSwitch('disable-background-networking');
+app.commandLine.appendSwitch('disable-component-update');
+protocol.registerSchemesAsPrivileged([{ scheme: 'reader', privileges: { standard: true, secure: true } }]);
+const origin = 'reader://local';
+const assetRoot = path.join(__dirname, 'ui');
+const assets = new Map([
+  ['library.html', 'text/html; charset=utf-8'], ['reader.html', 'text/html; charset=utf-8'],
+  ['library.js', 'text/javascript; charset=utf-8'], ['reader.js', 'text/javascript; charset=utf-8'],
+  ['style.css', 'text/css; charset=utf-8'], ['icon.svg', 'image/svg+xml'],
+]);
+const csp = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+let shelf, reader, tray, library, current = null, quitting = false, collapsed = null, boundsTimer, keyFailures = [];
+
+function makeWindow(kind, opts) {
+  const win = new BrowserWindow({ show: false, title: '幽灵阅读器 · 本地版', autoHideMenuBar: true,
+    icon: path.join(assetRoot, 'icon.png'), ...opts,
+    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), nodeIntegration: false, contextIsolation: true,
+      sandbox: true, devTools: !app.isPackaged, spellcheck: false },
+  });
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.webContents.on('will-navigate', event => event.preventDefault());
+  win.webContents.on('will-attach-webview', event => event.preventDefault());
+  win.loadURL(`${origin}/${kind}.html`).catch(err => console.error('页面加载失败', err));
+  win.on('close', event => { if (!quitting) { event.preventDefault(); win.hide(); } });
+  return win;
+}
+
+function showShelf() {
+  if (!shelf || shelf.isDestroyed()) {
+    shelf = makeWindow('library', { width: 1030, height: 720, minWidth: 600, minHeight: 510, backgroundColor: '#f4f1e8' });
+    shelf.once('ready-to-show', () => shelf.show());
+  } else { shelf.show(); shelf.focus(); }
+}
+
+const notify = (win, channel, payload) => { if (win && !win.isDestroyed()) win.webContents.send(channel, payload); };
+const settings = () => library.data.settings;
+const summary = () => ({ books: library.list(), settings: settings(), schemes, keyFailures });
+const currentInfo = () => current && ({ book: library.info(current), settings: settings() });
+const canSend = (event, kind) => {
+  const win = kind === 'library' ? shelf : reader;
+  return win && event.sender === win.webContents && event.senderFrame === event.sender.mainFrame && event.senderFrame.url === `${origin}/${kind}.html`;
+};
+function handle(channel, kinds, fn) {
+  ipcMain.handle(channel, (event, ...args) => {
+    if (!kinds.some(kind => canSend(event, kind))) throw new Error('无法验证窗口来源。');
+    return fn(...args);
+  });
+}
+
+function validBounds(b) {
+  if (!b || !['x','y','width','height'].every(k => Number.isInteger(b[k]))) return {};
+  const area = screen.getDisplayMatching(b).workArea;
+  const width = Math.min(area.width, Math.max(320, b.width));
+  const height = Math.min(area.height, Math.max(240, b.height));
+  return { x: Math.max(area.x, Math.min(b.x, area.x + area.width - width)),
+    y: Math.max(area.y, Math.min(b.y, area.y + area.height - height)), width, height };
+}
+function rememberBounds() {
+  if (!reader || reader.isDestroyed() || collapsed || quitting) return;
+  clearTimeout(boundsTimer);
+  boundsTimer = setTimeout(() => {
+    if (collapsed || !reader || reader.isDestroyed()) return;
+    library.data.bounds = reader.getBounds();
+    library.save();
+  }, 230);
+}
+function configureReader() {
+  if (!reader) return;
+  reader.setAlwaysOnTop(settings().alwaysOnTop);
+  reader.setSkipTaskbar(!settings().taskbar);
+  reader.setOpacity(settings().opacity / 100);
+  notify(reader, 'reader:settings', settings());
+}
+function expand() {
+  if (!reader || !collapsed) return;
+  const old = collapsed.bounds;
+  reader.setResizable(true);
+  reader.setMinimumSize(320, 240);
+  reader.setBounds(validBounds(old));
+  collapsed = null;
+  configureReader();
+  notify(reader, 'reader:collapse', null);
+}
+function shrink(kind, side) {
+  if (!reader || collapsed) return;
+  const bounds = reader.getBounds();
+  const area = screen.getDisplayMatching(bounds).workArea;
+  const width = kind === 'icon' ? 54 : 44;
+  const height = kind === 'icon' ? 54 : 108;
+  const x = side === 'left' ? area.x : side === 'right' ? area.x + area.width - width : bounds.x;
+  collapsed = { bounds, kind };
+  reader.setMinimumSize(width, height);
+  reader.setBounds({ x, y: Math.max(area.y, Math.min(bounds.y, area.y + area.height - height)), width, height });
+  reader.setResizable(false);
+  reader.setOpacity(1);
+  notify(reader, 'reader:collapse', kind);
+}
+function reveal() {
+  if (!reader) { showShelf(); return; }
+  expand();
+  notify(reader, 'reader:reveal');
+  if (shelf) shelf.hide();
+  reader.show(); reader.focus();
+}
+function toggleReader() {
+  if (reader?.isVisible() && !collapsed) reader.hide();
+  else reveal();
+}
+function hideIdle() {
+  if (!reader?.isVisible() || collapsed) return;
+  const b = reader.getBounds();
+  const a = screen.getDisplayMatching(b).workArea;
+  if (settings().autoDock && b.x <= a.x + 12) return shrink('dock', 'left');
+  if (settings().autoDock && b.x + b.width >= a.x + a.width - 12) return shrink('dock', 'right');
+  if (settings().showMode === 'icon') shrink('icon');
+  if (settings().showMode === 'hide') reader.hide();
+}
+function openBook(id) {
+  const { book } = library.content(id);
+  library.record(id, book.line, true);
+  current = id;
+  if (!reader || reader.isDestroyed()) {
+    reader = makeWindow('reader', { width: 580, height: 480, minWidth: 320, minHeight: 240, frame: false,
+      transparent: true, hasShadow: false, roundedCorners: false, resizable: true, backgroundColor: '#00000000',
+      skipTaskbar: !settings().taskbar, alwaysOnTop: settings().alwaysOnTop, ...validBounds(library.data.bounds) });
+    reader.on('move', rememberBounds);
+    reader.on('resize', rememberBounds);
+    reader.once('ready-to-show', reveal);
+    configureReader();
+  } else {
+    notify(reader, 'reader:book', currentInfo());
+    reveal();
+  }
+  notify(shelf, 'library:changed');
+  return true;
+}
+
+function registerKeys() {
+  globalShortcut.unregisterAll();
+  keyFailures = [];
+  if (!settings().globalKeys) return;
+  for (const [action, key] of Object.entries(settings().shortcuts)) {
+    if (!key) continue;
+    try {
+      const ok = globalShortcut.register(key, () => {
+        if (action === 'boss') toggleReader();
+        else if (action === 'quit') app.quit();
+        else if (reader?.isVisible() && !collapsed) notify(reader, 'reader:key', action);
+      });
+      if (!ok) keyFailures.push(key);
+    } catch { keyFailures.push(key); }
+  }
+}
+
+function setupIpc() {
+  handle('library:get', ['library'], summary);
+  handle('library:import', ['library'], async encoding => {
+    const pick = await dialog.showOpenDialog(shelf, { title: '导入 TXT', properties: ['openFile', 'multiSelections'], filters: [{ name: '文本文件', extensions: ['txt'] }] });
+    const result = { added: 0, duplicates: 0, failures: [] };
+    if (!pick.canceled) {
+      for (const filename of pick.filePaths) {
+        try { const { duplicate } = await library.importTxt(filename, encoding); result[duplicate ? 'duplicates' : 'added']++; }
+        catch (err) { result.failures.push(`${path.basename(filename)}：${err.message}`); }
+      }
+    }
+    return { ...result, canceled: pick.canceled, books: library.list() };
+  });
+  handle('library:open', ['library'], openBook);
+  handle('library:remove', ['library'], async id => {
+    const book = library.info(id);
+    const { response } = await dialog.showMessageBox(shelf, { type: 'question', message: `从书架移除《${book.title}》？`,
+      detail: '应用中的正文副本和阅读进度将被删除。原始 TXT 文件会保留。', buttons: ['取消', '移除'], cancelId: 0, defaultId: 0 });
+    if (response === 1) {
+      if (current === id) { current = null; if (reader) { expand(); reader.destroy(); reader = null; } }
+      library.remove(id);
+    }
+    return library.list();
+  });
+  handle('library:settings', ['library'], raw => {
+    const previouslyStartsAtLogin = settings().openAtLogin;
+    library.data.settings = normalizeSettings(raw);
+    library.save();
+    if (app.isPackaged && previouslyStartsAtLogin !== settings().openAtLogin) {
+      app.setLoginItemSettings({ openAtLogin: settings().openAtLogin });
+    }
+    registerKeys(); expand(); configureReader();
+    return { settings: settings(), keyFailures };
+  });
+  handle('library:folder', ['library'], () => shell.openPath(library.root));
+  handle('reader:get', ['reader'], currentInfo);
+  handle('reader:page', ['reader'], (id, line) => current === id ? library.page(id, line, settings().pageSize) : null);
+  handle('reader:chapters', ['reader'], id => current === id ? library.content(id).chapters : []);
+  handle('reader:save', ['reader'], (id, line) => {
+    if (current === id) { library.record(id, line); notify(shelf, 'library:changed'); }
+  });
+  handle('reader:shelf', ['reader'], () => { expand(); reader?.hide(); showShelf(); });
+  handle('reader:hide', ['reader'], () => reader?.hide());
+  handle('reader:idle', ['reader'], hideIdle);
+  handle('reader:expand', ['reader'], expand);
+  handle('reader:resize', ['reader'], (width, height) => {
+    if (!reader || collapsed || !Number.isFinite(width) || !Number.isFinite(height)) return;
+    reader.setBounds(validBounds({ ...reader.getBounds(), width: Math.round(width), height: Math.round(height) }));
+  });
+  handle('reader:menu', ['reader'], () => Menu.buildFromTemplate([
+    { label: '打开书架与设置', click: () => { expand(); reader.hide(); showShelf(); } },
+    { label: '隐藏浮窗', click: () => reader.hide() }, { type: 'separator' }, { label: '退出', click: () => app.quit() },
+  ]).popup({ window: reader }));
+}
+
+if (!app.requestSingleInstanceLock()) app.quit();
+else {
+  app.on('second-instance', showShelf);
+  app.on('activate', showShelf);
+  app.on('window-all-closed', () => {});
+  app.on('before-quit', () => {
+    if (reader && !reader.isDestroyed()) library.data.bounds = collapsed?.bounds || reader.getBounds();
+    quitting = true;
+    clearTimeout(boundsTimer);
+    if (library) library.save();
+    globalShortcut.unregisterAll();
+  });
+  app.whenReady().then(() => {
+    session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
+    session.defaultSession.setPermissionCheckHandler(() => false);
+    session.defaultSession.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] }, (_details, callback) => callback({ cancel: true }));
+    protocol.handle('reader', async request => {
+      const u = new URL(request.url);
+      const file = u.pathname.slice(1);
+      if (u.host !== 'local' || request.method !== 'GET' || !assets.has(file)) return new Response('Not found', { status: 404 });
+      const content = await fs.promises.readFile(path.join(assetRoot, file));
+      return new Response(content, { headers: { 'Content-Type': assets.get(file), 'Content-Security-Policy': csp } });
+    });
+    library = new Library(app.getPath('userData'));
+    setupIpc(); registerKeys();
+    const trayIcon = nativeImage.createFromPath(path.join(assetRoot, 'icon.png')).resize({ width: 24, height: 24 });
+    tray = new Tray(trayIcon);
+    tray.setToolTip('幽灵阅读器 · 本地版');
+    tray.setContextMenu(Menu.buildFromTemplate([
+      { label: '打开书架', click: showShelf }, { label: '显示或隐藏阅读浮窗', click: toggleReader },
+      { type: 'separator' }, { label: '退出', click: () => app.quit() },
+    ]));
+    tray.on('double-click', showShelf);
+    showShelf();
+  }).catch(err => { console.error(err); dialog.showErrorBox('幽灵阅读器无法启动', err.message); app.exit(1); });
+}

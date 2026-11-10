@@ -1,0 +1,28 @@
+const fs = require('node:fs');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+const appPackage = require('../package.json');
+
+if (process.platform !== 'win32' || process.arch !== 'x64') throw new Error('请在 Windows x64 上打包。');
+const root = path.resolve(__dirname, '..');
+const dist = path.join(root, 'dist');
+const runtime = path.dirname(require('electron'));
+const product = 'YoulingReaderLocal';
+const zip = path.join(dist, `${product}-${appPackage.version}-win-x64.zip`);
+if (fs.existsSync(zip)) throw new Error(`已存在 ${zip}，请先移动旧的压缩包。`);
+fs.mkdirSync(dist, { recursive: true });
+const stage = fs.mkdtempSync(path.join(dist, '.build-'));
+const directory = path.join(stage, product);
+fs.cpSync(runtime, directory, { recursive: true });
+fs.renameSync(path.join(directory, 'electron.exe'), path.join(directory, `${product}.exe`));
+const resources = path.join(directory, 'resources');
+const appRoot = path.join(resources, 'app');
+fs.mkdirSync(appRoot, { recursive: true });
+fs.rmSync(path.join(resources, 'default_app.asar'), { force: true });
+fs.cpSync(path.join(root, 'src'), path.join(appRoot, 'src'), { recursive: true });
+const { name, productName, version, main, description } = appPackage;
+fs.writeFileSync(path.join(appRoot, 'package.json'), JSON.stringify({ name, productName, version, main, description }, null, 2));
+fs.copyFileSync(path.join(root, 'README.md'), path.join(directory, 'README.md'));
+const output = spawnSync('tar.exe', ['-a', '-cf', zip, '-C', stage, product], { stdio: 'inherit', windowsHide: true });
+if (output.error || output.status !== 0) throw output.error || new Error(`创建 ZIP 失败：${output.status}`);
+console.log(zip);
