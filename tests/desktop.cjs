@@ -59,6 +59,10 @@ app.whenReady().then(async () => {
   assert.equal(await js(reader, 'document.querySelector("#veil").textContent'), '');
   await js(reader, 'document.querySelector("#veil").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }))');
   assert.equal(await js(reader, 'document.querySelector("#surface").classList.contains("veiled")'), false);
+  await js(reader, 'document.querySelector("#reading").dispatchEvent(new WheelEvent("wheel", { deltaY: 120, cancelable: true }))');
+  await until(() => pos() === 1, '滚轮从短段落移到下一段');
+  await js(reader, 'document.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp" }))');
+  await until(() => pos() === 0, '向上逐行回到段首');
   await js(reader, 'window.localReader.showShelf()');
   await until(() => shelf.isVisible(), '返回书架以切换布局');
   await click(shelf, 'nav-settings');

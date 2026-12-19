@@ -2,7 +2,9 @@ const api = window.localReader;
 const $ = id => document.getElementById(id);
 let book, settings, page, line = 0, request = 0, chapterData = [], saveTimer, pendingSave;
 let wasInside = false, resizing = null, drag = null, menuOpen = false;
-let scrollPauseUntil = 0, wheelPageUntil = 0;
+let scrollPauseUntil = 0;
+let readingSteps = Promise.resolve();
+let readingPositionVersion = 0;
 const area = $('reading');
 const surface = $('surface');
 const showError = err => { $('read-error').hidden = false; $('read-error').textContent = err.message || String(err); };
@@ -38,6 +40,7 @@ function scheduleSave() {
 }
 async function jumpTo(target, options = {}) {
   if (!book) return;
+  if (!options.readingStep) readingPositionVersion++;
   const id = book.id, token = ++request;
   const to = Math.max(0, Math.min(book.total - 1, target));
   const result = await api.page(id, to);
@@ -50,6 +53,10 @@ async function jumpTo(target, options = {}) {
   scrollPauseUntil = performance.now() + 120;
   $('lines').replaceChildren(list);
   area.scrollTop = 0;
+  if (options.fromEnd) {
+    const first = $('lines').firstElementChild;
+    area.scrollTop = (visualLineCount(first) - 1) * lineHeight(first);
+  }
   $('read-error').hidden = true;
   updateProgress();
   if (options.save !== false) {
@@ -76,21 +83,57 @@ function turnPage(direction) {
   return true;
 }
 function stepLine(direction) { if (book) run(jumpTo(line + direction)); }
+const lineHeight = paragraph => parseFloat(getComputedStyle(paragraph).lineHeight);
+const visualLineCount = paragraph => Math.max(1, Math.round(paragraph.getBoundingClientRect().height / lineHeight(paragraph)));
+const paragraphTop = (paragraph, container) => paragraph.getBoundingClientRect().top - container.getBoundingClientRect().top;
+
+async function moveReadingLine(direction) {
+  const paragraphs = $('lines');
+  const paragraph = paragraphs.children[line - page.start];
+  if (!paragraph) return;
+  const height = lineHeight(paragraph);
+  const top = paragraphTop(paragraph, paragraphs);
+  const row = Math.round((area.scrollTop - top) / height);
+  const targetRow = row + direction;
+  if (targetRow >= 0 && targetRow < visualLineCount(paragraph)) {
+    area.scrollTop = top + targetRow * height;
+    return;
+  }
+
+  const target = line + direction;
+  if (target < 0 || target >= book.total) return;
+  const adjacent = paragraphs.children[target - page.start];
+  if (!adjacent) {
+    await jumpTo(target, { fromEnd: direction < 0, readingStep: true });
+    return;
+  }
+  const lastRow = direction < 0 ? visualLineCount(adjacent) - 1 : 0;
+  area.scrollTop = paragraphTop(adjacent, paragraphs) + lastRow * lineHeight(adjacent);
+  line = target;
+  updateProgress();
+  scheduleSave();
+}
+
+function queueReadingLine(direction) {
+  const id = book?.id;
+  const generation = readingPositionVersion;
+  readingSteps = readingSteps.then(async () => {
+    // A chapter jump or settings change supersedes queued scroll input.
+    if (!page || !id || book?.id !== id || settings?.readerLayout !== 'text' || generation !== readingPositionVersion) return;
+    await moveReadingLine(direction);
+  }).catch(showError);
+}
+
 area.addEventListener('scroll', () => {
-  if (!book || !page || performance.now() < scrollPauseUntil) return;
+  if (!book || !page || settings?.readerLayout === 'text' || performance.now() < scrollPauseUntil) return;
   const top = area.getBoundingClientRect().top;
   const first = Array.from($('lines').children).find(p => p.getBoundingClientRect().bottom > top + 9);
   if (first && Number(first.dataset.line) !== line) { line = Number(first.dataset.line); updateProgress(); scheduleSave(); }
 }, { passive: true });
 area.addEventListener('wheel', event => {
   if (settings?.readerLayout !== 'text' || !event.deltaY) return;
-  const atEdge = event.deltaY > 0
-    ? area.scrollTop + area.clientHeight >= area.scrollHeight - 1
-    : area.scrollTop <= 0;
-  if (!atEdge) return;
   event.preventDefault();
-  const now = performance.now();
-  if (now >= wheelPageUntil && turnPage(Math.sign(event.deltaY))) wheelPageUntil = now + 250;
+  queueReadingLine(Math.sign(event.deltaY));
 }, { passive: false });
 
 function unveil() {
@@ -174,14 +217,21 @@ function handleKey(action) {
   if ($('chapter-dialog').open || $('jump-dialog').open) return;
   if (action === 'chapters') { unveil(); run(openChapters()); }
   else if (action === 'jump') { unveil(); openJump(); }
-  else if (action === 'previous') turnPage(-1);
-  else if (action === 'next') turnPage(1);
-  else if (action === 'up') stepLine(-1);
-  else if (action === 'down') stepLine(1);
+  else if (action === 'page-up') turnPage(-1);
+  else if (action === 'page-down') turnPage(1);
+  else if (action === 'previous' || action === 'next') {
+    const direction = action === 'previous' ? -1 : 1;
+    if (settings?.readerLayout === 'text') stepLine(direction);
+    else turnPage(direction);
+  } else if (action === 'up' || action === 'down') {
+    const direction = action === 'up' ? -1 : 1;
+    if (settings?.readerLayout === 'text') queueReadingLine(direction);
+    else stepLine(direction);
+  }
 }
 document.addEventListener('keydown', e => {
   if (e.altKey || e.ctrlKey || e.metaKey || $('chapter-dialog').open || $('jump-dialog').open) return;
-  const map = { ArrowLeft:'previous', PageUp:'previous', ArrowRight:'next', PageDown:'next', ArrowUp:'up', ArrowDown:'down' };
+  const map = { ArrowLeft:'previous', PageUp:'page-up', ArrowRight:'next', PageDown:'page-down', ArrowUp:'up', ArrowDown:'down' };
   if (Object.hasOwn(map, e.key)) { e.preventDefault(); return handleKey(map[e.key]); }
   if (e.key.toLowerCase() === 'c') handleKey('chapters');
   if (e.key.toLowerCase() === 'g') handleKey('jump');
@@ -206,6 +256,11 @@ document.addEventListener('contextmenu', event => {
 });
 document.addEventListener('visibilitychange', () => { if (document.hidden) run(flushSave()); });
 api.onBook(state => run(useBook(state)));
-api.onSettings(value => { const old = settings?.pageSize; applySettings(value); if (book && old !== value.pageSize) run(jumpTo(line, { save:false })); });
+api.onSettings(value => {
+  const previous = settings;
+  applySettings(value);
+  const changed = ['readerLayout', 'pageSize', 'fontSize', 'lineHeight'].some(key => previous?.[key] !== value[key]);
+  if (book && changed) run(jumpTo(line, { save: false }));
+});
 api.onKey(handleKey);
 run(api.currentBook().then(useBook));
