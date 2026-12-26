@@ -49,6 +49,12 @@ app.whenReady().then(async () => {
   await until(() => js(reader, 'document.body.dataset.readerLayout === "text" && !!document.querySelector("#lines p")'), '仅正文布局');
   assert.equal(await js(reader, 'getComputedStyle(document.querySelector("#reader-top")).display'), 'none');
   assert.equal(await js(reader, 'getComputedStyle(document.querySelector("#surface")).backgroundColor'), 'rgba(37, 38, 33, 0)');
+  assert.deepEqual(reader.getContentSize(), [239, 169]);
+  assert.equal(reader.isAlwaysOnTop(), true);
+  assert.deepEqual(await js(reader, `(() => {
+    const p = document.querySelector('#lines p'), css = getComputedStyle(p);
+    return [p.getBoundingClientRect().left, p.getBoundingClientRect().top, css.lineHeight, css.marginBottom];
+  })()`), [0, 0, '19px', '15px']);
   await js(reader, `(() => {
     const surface = document.querySelector('#surface');
     surface.dispatchEvent(new MouseEvent('mouseenter'));
@@ -57,12 +63,31 @@ app.whenReady().then(async () => {
   })()`);
   assert.equal(await js(reader, 'document.querySelector("#surface").classList.contains("veiled")'), true);
   assert.equal(await js(reader, 'document.querySelector("#veil").textContent'), '');
+  if (process.platform === 'win32') {
+    // Alpha zero lets native double clicks through even when DOM dispatch works.
+    await pause(100);
+    const pixels = (await reader.webContents.capturePage()).toBitmap();
+    assert.ok(pixels.length > 0);
+    for (let i = 3; i < pixels.length; i += 4) assert.equal(pixels[i], 1);
+  }
   await js(reader, 'document.querySelector("#veil").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }))');
   assert.equal(await js(reader, 'document.querySelector("#surface").classList.contains("veiled")'), false);
-  await js(reader, 'document.querySelector("#reading").dispatchEvent(new WheelEvent("wheel", { deltaY: 120, cancelable: true }))');
+  const roll = deltaY => js(reader, `document.querySelector('#reading').dispatchEvent(new WheelEvent('wheel', { deltaY: ${deltaY}, bubbles: true, cancelable: true }))`);
+  await roll(120);
   await until(() => pos() === 1, '滚轮从短段落移到下一段');
   await js(reader, 'document.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp" }))');
   await until(() => pos() === 0, '向上逐行回到段首');
+  const key = key => js(reader, `document.dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(key)} }))`);
+  await key('PageDown');
+  await until(() => pos() === 16, '按照每页段数翻页');
+  await roll(-120);
+  await until(() => pos() === 15, '逆向跨页滚动');
+  assert.equal(await js(reader, 'document.querySelector("#reading").scrollTop'), 19);
+  assert.equal(await js(reader, 'document.querySelectorAll("#lines p").length'), 7);
+  await roll(120);
+  await until(() => pos() === 16, '滚回下一段');
+  await key('PageUp');
+  await until(() => pos() === 0, '按页回到开头');
   await js(reader, 'window.localReader.showShelf()');
   await until(() => shelf.isVisible(), '返回书架以切换布局');
   await click(shelf, 'nav-settings');

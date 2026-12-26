@@ -3,6 +3,7 @@ const $ = id => document.getElementById(id);
 let book, settings, page, line = 0, request = 0, chapterData = [], saveTimer, pendingSave;
 let wasInside = false, resizing = null, drag = null, menuOpen = false;
 let scrollPauseUntil = 0;
+let progressTimer;
 let readingSteps = Promise.resolve();
 let readingPositionVersion = 0;
 const area = $('reading');
@@ -14,6 +15,7 @@ function rgba(hex, alpha) {
   return `rgba(${rgb.join(',')},${alpha / 100})`;
 }
 function applySettings(value) {
+  $('step-progress').hidden = true;
   settings = value;
   document.body.dataset.readerLayout = value.readerLayout;
   const style = document.body.style;
@@ -28,7 +30,7 @@ function updateProgress() {
   $('progress').textContent = `${book.total === 1 ? 100 : (100 * line / (book.total - 1)).toFixed(1)}%`;
   $('location').textContent = `${line + 1} / ${book.total} 段`;
   $('prev').disabled = (page?.start ?? line) === 0;
-  $('next').disabled = (page?.start ?? line) + (page?.lines.length ?? 0) >= book.total;
+  $('next').disabled = (page?.start ?? line) + settings.pageSize >= book.total;
 }
 function flushSave() {
   clearTimeout(saveTimer);
@@ -38,6 +40,14 @@ function scheduleSave() {
   clearTimeout(saveTimer);
   pendingSave = [book.id, line]; saveTimer = setTimeout(() => run(flushSave()), 160);
 }
+function flashProgress() {
+  const label = $('step-progress');
+  if (settings.readerLayout !== 'text' || !$('veil').hidden) return;
+  label.textContent = (line * 100 / book.total).toFixed(2) + '%';
+  label.hidden = false;
+  clearTimeout(progressTimer);
+  progressTimer = setTimeout(() => { label.hidden = true; }, 400);
+}
 async function jumpTo(target, options = {}) {
   if (!book) return;
   if (!options.readingStep) readingPositionVersion++;
@@ -45,6 +55,7 @@ async function jumpTo(target, options = {}) {
   const to = Math.max(0, Math.min(book.total - 1, target));
   const result = await api.page(id, to);
   if (token !== request || !result || book?.id !== id) return;
+  const moved = line !== result.start;
   page = result; line = page.start;
   const list = document.createDocumentFragment();
   for (const [i, text] of page.lines.entries()) {
@@ -59,7 +70,9 @@ async function jumpTo(target, options = {}) {
   }
   $('read-error').hidden = true;
   updateProgress();
-  if (options.save !== false) {
+  if (moved && (options.readingStep || options.save !== false)) flashProgress();
+  if (options.readingStep) scheduleSave();
+  else if (options.save !== false) {
     clearTimeout(saveTimer); pendingSave = null;
     await api.saveLine(id, line);
   }
@@ -76,42 +89,33 @@ async function useBook(state) {
 }
 function turnPage(direction) {
   if (!page || !book) return false;
-  const next = page.start + page.lines.length;
+  const start = settings.readerLayout === 'text' ? line : page.start;
+  const next = start + settings.pageSize;
   if (direction > 0 && next < book.total) run(jumpTo(next));
-  else if (direction < 0 && page.start > 0) run(jumpTo(Math.max(0, page.start - settings.pageSize)));
+  else if (direction < 0 && start > 0) run(jumpTo(Math.max(0, start - settings.pageSize)));
   else return false;
   return true;
 }
 function stepLine(direction) { if (book) run(jumpTo(line + direction)); }
 const lineHeight = paragraph => parseFloat(getComputedStyle(paragraph).lineHeight);
 const visualLineCount = paragraph => Math.max(1, Math.round(paragraph.getBoundingClientRect().height / lineHeight(paragraph)));
-const paragraphTop = (paragraph, container) => paragraph.getBoundingClientRect().top - container.getBoundingClientRect().top;
 
 async function moveReadingLine(direction) {
   const paragraphs = $('lines');
-  const paragraph = paragraphs.children[line - page.start];
+  const paragraph = paragraphs.firstElementChild;
   if (!paragraph) return;
   const height = lineHeight(paragraph);
-  const top = paragraphTop(paragraph, paragraphs);
-  const row = Math.round((area.scrollTop - top) / height);
+  const row = Math.round(area.scrollTop / height);
   const targetRow = row + direction;
   if (targetRow >= 0 && targetRow < visualLineCount(paragraph)) {
-    area.scrollTop = top + targetRow * height;
+    area.scrollTop = targetRow * height;
     return;
   }
 
   const target = line + direction;
   if (target < 0 || target >= book.total) return;
-  const adjacent = paragraphs.children[target - page.start];
-  if (!adjacent) {
-    await jumpTo(target, { fromEnd: direction < 0, readingStep: true });
-    return;
-  }
-  const lastRow = direction < 0 ? visualLineCount(adjacent) - 1 : 0;
-  area.scrollTop = paragraphTop(adjacent, paragraphs) + lastRow * lineHeight(adjacent);
-  line = target;
-  updateProgress();
-  scheduleSave();
+  // Refresh the lookahead at every paragraph so a page boundary never empties the viewport.
+  await jumpTo(target, { fromEnd: direction < 0, readingStep: true });
 }
 
 function queueReadingLine(direction) {
@@ -130,7 +134,7 @@ area.addEventListener('scroll', () => {
   const first = Array.from($('lines').children).find(p => p.getBoundingClientRect().bottom > top + 9);
   if (first && Number(first.dataset.line) !== line) { line = Number(first.dataset.line); updateProgress(); scheduleSave(); }
 }, { passive: true });
-area.addEventListener('wheel', event => {
+surface.addEventListener('wheel', event => {
   if (settings?.readerLayout !== 'text' || !event.deltaY) return;
   event.preventDefault();
   queueReadingLine(Math.sign(event.deltaY));
@@ -140,6 +144,7 @@ function unveil() {
   surface.classList.remove('veiled'); $('veil').hidden = true;
 }
 function veil() {
+  $('step-progress').hidden = true;
   surface.classList.add('veiled'); $('veil').hidden = false;
   $('veil').textContent = settings.readerLayout === 'panel' && settings.showMode === 'doubleclick' ? '双击继续阅读' : '';
 }
@@ -163,24 +168,27 @@ api.onCollapse(kind => {
 });
 api.onReveal(() => { wasInside = false; unveil(); });
 
-area.addEventListener('pointerdown', event => {
+surface.addEventListener('pointerdown', event => {
   if (settings?.readerLayout !== 'text' || event.button !== 0 || !event.isPrimary) return;
-  drag = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, moving: false, pending: false };
-  area.setPointerCapture(event.pointerId);
+  if (event.target.closest('#resize')) return;
+  wasInside = true;
+  drag = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, screenX: event.screenX, screenY: event.screenY };
+  (event.target === $('veil') ? $('veil') : area).setPointerCapture(event.pointerId);
 });
-area.addEventListener('pointermove', event => {
+function moveDrag(event) {
   const current = drag;
-  if (!current || event.pointerId !== current.pointerId || !(event.buttons & 1)) return;
-  if (!current.moving && Math.hypot(event.clientX - current.x, event.clientY - current.y) < 4) return;
-  current.moving = true;
-  if (current.pending) return;
-  current.pending = true;
-  run(api.move(current.x, current.y).finally(() => { current.pending = false; }));
+  if (!current || event.pointerId !== current.pointerId) return;
+  if (current.screenX === event.screenX && current.screenY === event.screenY) return;
+  current.screenX = event.screenX; current.screenY = event.screenY;
+  run(api.move(current.x, current.y, event.screenX, event.screenY));
+}
+surface.addEventListener('pointermove', event => {
+  if (event.buttons & 1) moveDrag(event);
 });
-area.addEventListener('lostpointercapture', event => {
+surface.addEventListener('pointerup', moveDrag);
+surface.addEventListener('lostpointercapture', event => {
   if (drag?.pointerId !== event.pointerId) return;
   drag = null;
-  if (event.clientX < 0 || event.clientY < 0 || event.clientX >= window.innerWidth || event.clientY >= window.innerHeight) leaveReader();
 });
 const grip = $('resize');
 grip.addEventListener('pointerdown', event => {

@@ -16,10 +16,11 @@ const panelReading = Object.freeze({
   fontSize: 19, lineHeight: 175, pageSize: 16, alwaysOnTop: true, taskbar: false, autoDock: false, showMode: 'always',
 });
 const ghostReading = Object.freeze({
-  ...panelReading, readerLayout: 'text', theme: 'custom', foreground: '#353535', backgroundOpacity: 0,
-  textOpacity: 64, fontSize: 15, lineHeight: 130, showMode: 'doubleclick',
+  ...panelReading, readerLayout: 'text', theme: 'custom', foreground: '#000000', backgroundOpacity: 0,
+  textOpacity: 53.33, fontSize: 16, lineHeight: 118.75, showMode: 'doubleclick',
 });
 const bounded = (n, lo, hi, fallback) => Number.isFinite(n) ? Math.max(lo, Math.min(hi, Math.trunc(n))) : fallback;
+const percent = (n, lo, hi, fallback) => Number.isFinite(n) ? Math.round(Math.max(lo, Math.min(hi, n)) * 100) / 100 : fallback;
 const color = (x, fallback) => typeof x === 'string' && /^#[0-9a-f]{6}$/i.test(x) ? x : fallback;
 
 function normalizeSettings(raw = {}) {
@@ -31,10 +32,10 @@ function normalizeSettings(raw = {}) {
     theme: Object.hasOwn(schemes, raw.theme) || raw.theme === 'custom' ? raw.theme : defaults.theme,
     background: color(raw.background, defaults.background), foreground: color(raw.foreground, defaults.foreground),
     opacity: bounded(raw.opacity, 20, 100, defaults.opacity),
-    textOpacity: bounded(raw.textOpacity, 5, 100, defaults.textOpacity),
+    textOpacity: percent(raw.textOpacity, 5, 100, defaults.textOpacity),
     backgroundOpacity: bounded(raw.backgroundOpacity, 0, 100, defaults.backgroundOpacity),
     fontSize: bounded(raw.fontSize, 12, 42, defaults.fontSize),
-    lineHeight: bounded(raw.lineHeight, 110, 260, defaults.lineHeight),
+    lineHeight: percent(raw.lineHeight, 110, 260, defaults.lineHeight),
     pageSize: bounded(raw.pageSize, 4, 40, defaults.pageSize),
     alwaysOnTop: raw.alwaysOnTop !== false, taskbar: raw.taskbar === true, autoDock: raw.autoDock === true,
     showMode: ['always', 'hover', 'doubleclick', 'icon', 'hide'].includes(raw.showMode) ? raw.showMode : defaults.showMode,

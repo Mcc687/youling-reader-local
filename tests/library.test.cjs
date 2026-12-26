@@ -49,6 +49,18 @@ test('imports, deduplicates, reopens progress, and removes only the local copy',
   fs.unlinkSync(input); fs.unlinkSync(library.file); fs.rmdirSync(library.contents); fs.rmdirSync(library.root); fs.rmdirSync(root);
 });
 
+test('keeps exact overlay metrics across saves and preserves custom presets', () => {
+  const defaults = normalizeSettings();
+  assert.equal(defaults.fontSize * defaults.lineHeight / 100, 19);
+  assert.equal(Math.round(defaults.textOpacity * 255 / 100), 136);
+  assert.equal(defaults.foreground, '#000000');
+  assert.deepEqual(normalizeSettings(defaults), defaults);
+  const custom = normalizeSettings({ ...defaults, fontSize: 15, lineHeight: 130, textOpacity: 64 });
+  assert.equal(custom.fontSize, 15);
+  assert.equal(custom.lineHeight, 130);
+  assert.equal(custom.textOpacity, 64);
+});
+
 test('normalizes persisted settings and rejects invalid colors or sizing', () => {
   const result = normalizeSettings({ theme: 'paper', fontSize: 500, opacity: 0, background: 'url(https://example.invalid)', globalKeys: true, shortcuts: { boss: 'Ctrl+F10', quit: '' } });
   assert.equal(result.fontSize, 42); assert.equal(result.opacity, 20); assert.equal(result.background, '#252621');

@@ -56,7 +56,7 @@ function handle(channel, kinds, fn) {
 
 function readerDimensions() {
   return settings().readerLayout === 'text'
-    ? { width: 256, height: 180, minWidth: 180, minHeight: 136 }
+    ? { width: 239, height: 169, minWidth: 180, minHeight: 136 }
     : { width: 580, height: 480, minWidth: 320, minHeight: 240 };
 }
 function validBounds(b, area) {
@@ -80,11 +80,16 @@ function rememberBounds() {
     saveReaderBounds();
   }, 230);
 }
+function applyTopmost() {
+  // Windows can drop the topmost flag when a frameless window is shown again.
+  if (process.platform === 'win32') reader.setAlwaysOnTop(settings().alwaysOnTop, 'normal');
+  else reader.setAlwaysOnTop(settings().alwaysOnTop);
+}
 function configureReader() {
   if (!reader) return;
-  reader.setAlwaysOnTop(settings().alwaysOnTop);
   reader.setSkipTaskbar(!settings().taskbar);
   reader.setOpacity(settings().opacity / 100);
+  applyTopmost();
   notify(reader, 'reader:settings', settings());
 }
 function expand() {
@@ -117,7 +122,7 @@ function reveal() {
   expand();
   notify(reader, 'reader:reveal');
   if (shelf) shelf.hide();
-  reader.show(); reader.focus();
+  reader.show(); applyTopmost(); reader.focus();
 }
 function toggleReader() {
   if (reader?.isVisible() && !collapsed) reader.hide();
@@ -140,7 +145,7 @@ function openBook(id) {
     const size = readerDimensions();
     const saved = library.data.bounds;
     const bounds = saved && (saved.readerLayout ?? 'panel') !== settings().readerLayout ? { ...saved, ...size } : saved;
-    reader = makeWindow('reader', { ...size, frame: false,
+    reader = makeWindow('reader', { ...size, frame: false, thickFrame: false, maximizable: false,
       transparent: true, hasShadow: false, roundedCorners: false, resizable: true, backgroundColor: '#00000000',
       skipTaskbar: !settings().taskbar, alwaysOnTop: settings().alwaysOnTop, ...validBounds(bounds) });
     reader.on('move', rememberBounds);
@@ -196,19 +201,24 @@ function setupIpc() {
     }
     return library.list();
   });
-  handle('library:settings', ['library'], raw => {
+  handle('library:settings', ['library'], (raw, resetSize) => {
     const previous = settings();
     library.data.settings = normalizeSettings(raw);
     if (app.isPackaged && previous.openAtLogin !== settings().openAtLogin) {
       app.setLoginItemSettings({ openAtLogin: settings().openAtLogin });
     }
     registerKeys(); expand();
-    if (reader && previous.readerLayout !== settings().readerLayout) {
+    const resize = previous.readerLayout !== settings().readerLayout || (resetSize === true && settings().readerLayout === 'text');
+    if (reader && resize) {
       const { width, height, minWidth, minHeight } = readerDimensions();
       reader.setMinimumSize(minWidth, minHeight);
       reader.setBounds(validBounds({ ...reader.getBounds(), width, height }));
       saveReaderBounds();
     } else {
+      if (resize && library.data.bounds) {
+        const { width, height } = readerDimensions();
+        library.data.bounds = { ...library.data.bounds, width, height, readerLayout: settings().readerLayout };
+      }
       library.save();
     }
     configureReader();
@@ -216,7 +226,10 @@ function setupIpc() {
   });
   handle('library:folder', ['library'], () => shell.openPath(library.root));
   handle('reader:get', ['reader'], currentInfo);
-  handle('reader:page', ['reader'], (id, line) => current === id ? library.page(id, line, settings().pageSize) : null);
+  handle('reader:page', ['reader'], (id, line) => {
+    const count = settings().readerLayout === 'text' ? Math.max(31, settings().pageSize) : settings().pageSize;
+    return current === id ? library.page(id, line, count) : null;
+  });
   handle('reader:chapters', ['reader'], id => current === id ? library.content(id).chapters : []);
   handle('reader:save', ['reader'], (id, line) => {
     if (current === id) { library.record(id, line); notify(shelf, 'library:changed'); }
@@ -229,14 +242,16 @@ function setupIpc() {
     if (!reader || collapsed || !Number.isFinite(width) || !Number.isFinite(height)) return;
     reader.setBounds(validBounds({ ...reader.getBounds(), width: Math.round(width), height: Math.round(height) }));
   });
-  handle('reader:move', ['reader'], (grabX, grabY) => {
-    if (!reader || collapsed || settings().readerLayout !== 'text' || !Number.isFinite(grabX) || !Number.isFinite(grabY)) return;
+  handle('reader:move', ['reader'], (grabX, grabY, screenX, screenY) => {
+    if (!reader || collapsed || settings().readerLayout !== 'text' ||
+        ![grabX, grabY, screenX, screenY].every(Number.isFinite)) return;
     const bounds = reader.getBounds();
-    const cursor = screen.getCursorScreenPoint();
+    const cursor = { x: Math.round(screenX), y: Math.round(screenY) };
     const area = screen.getDisplayNearestPoint(cursor).workArea;
     const x = cursor.x - Math.round(Math.max(0, Math.min(grabX, bounds.width)));
     const y = cursor.y - Math.round(Math.max(0, Math.min(grabY, bounds.height)));
-    reader.setBounds(validBounds({ ...bounds, x, y }, area));
+    const position = validBounds({ ...bounds, x, y }, area);
+    reader.setPosition(position.x, position.y);
   });
   handle('reader:menu', ['reader'], () => new Promise(resolve => {
     const items = [

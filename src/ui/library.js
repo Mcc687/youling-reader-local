@@ -63,6 +63,7 @@ async function importBooks() {
   finally { $('import').disabled = $('empty-import').disabled = false; $('import').textContent = '＋ 导入 TXT'; }
 }
 const form = $('settings-form');
+let resetSize = false;
 const field = name => form.elements.namedItem(name);
 function fillSettings(values) {
   for (const [name, value] of Object.entries(values)) {
@@ -73,11 +74,15 @@ function fillSettings(values) {
 }
 function openSettings() {
   if (!settings) return;
+  resetSize = false;
   fillSettings(settings);
   for (const name of actions) field(`key-${name}`).value = settings.shortcuts[name];
   $('settings').showModal();
 }
-$('ghost-preset').addEventListener('click', () => fillSettings(ghostReading));
+$('ghost-preset').addEventListener('click', () => {
+  fillSettings(ghostReading);
+  resetSize = true;
+});
 field('theme').addEventListener('change', () => {
   const theme = schemes?.[field('theme').value];
   if (theme) { field('background').value = theme.background; field('foreground').value = theme.foreground; }
@@ -93,7 +98,7 @@ form.addEventListener('submit', async event => {
   value.shortcuts = Object.fromEntries(actions.map(name => [name, field(`key-${name}`).value]));
   $('save-settings').disabled = true;
   try {
-    const result = await api.saveSettings(value);
+    const result = await api.saveSettings(value, resetSize);
     settings = result.settings; $('settings').close();
     notice(result.keyFailures.length ? `设置已保存。无法注册：${result.keyFailures.join('、')}` : '阅读设置已保存。', Boolean(result.keyFailures.length));
   } catch (err) { $('settings').close(); notice(err.message, true); }

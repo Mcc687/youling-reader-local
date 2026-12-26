@@ -19,6 +19,9 @@ select,input[type=number],input[type=search],input:not([type]){color:#344638;bac
 .reader-bottom{padding-right:17px}.resize-grip{position:absolute;bottom:2px;right:2px;width:14px;height:14px;border:0;border-radius:0 0 7px;background:repeating-linear-gradient(135deg,transparent 0 3px,currentColor 3px 4px,transparent 4px 6px);color:var(--read-fg);opacity:.42;cursor:nwse-resize;clip-path:polygon(100% 0,100% 100%,0 100%);touch-action:none}
 .reading-preset { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .reading-preset .muted { margin-bottom: 0; }
+/* Windows passes clicks through fully clear pixels. Keep the reading rectangle
+   hittable even when the text is hidden or the pointer is between lines. */
+.reader-body[data-reader-layout="text"] { background: #80808001; }
 .reader-body[data-reader-layout="text"] .reader-surface {
   grid-template-rows: minmax(0, 1fr);
   border: 0;
@@ -26,23 +29,37 @@ select,input[type=number],input[type=search],input:not([type]){color:#344638;bac
 }
 .reader-body[data-reader-layout="text"] :is(.reader-top, .reader-bottom) { display: none; }
 .reader-body[data-reader-layout="text"] .reading-area {
-  padding: 6px 7px;
-  font-family: "Microsoft YaHei UI", "Segoe UI", sans-serif;
+  padding: 0;
+  font-family: "Microsoft YaHei", sans-serif;
   overflow: hidden;
   scrollbar-width: none;
-  cursor: move;
+  cursor: default;
   touch-action: none;
   user-select: none;
 }
-.reader-body[data-reader-layout="text"] .reading-area p { font-family: inherit; }
+.reader-body[data-reader-layout="text"] .reading-area p {
+  font-family: inherit;
+  margin: 0 0 15px;
+  white-space: normal;
+}
+.reader-body[data-reader-layout="text"] #lines { overflow-anchor: none; }
 .reader-body[data-reader-layout="text"] #lines::after {
   display: block;
-  height: calc(100vh - 12px - var(--read-size) * var(--read-height));
+  height: calc(100vh - var(--read-size) * var(--read-height));
   content: "";
 }
 .reader-body[data-reader-layout="text"] :is(.reader-veil, .resize-grip) {
   background: transparent;
   outline: none;
 }
-.reader-body[data-reader-layout="text"] .reader-veil { cursor: default; }
+.reader-body[data-reader-layout="text"] .reader-veil { cursor: default; touch-action: none; }
+.reader-body[data-reader-layout="text"] .resize-grip { opacity: 0; }
+#step-progress {
+  position: absolute;
+  bottom: 1px;
+  right: 2px;
+  color: #222;
+  font: 9px "Microsoft YaHei", sans-serif;
+  pointer-events: none;
+}
 @media(max-width:760px){.shelf-body{grid-template-columns:143px minmax(0,1fr)}.shelf-rail{padding-inline:9px}.shelf-main{padding:27px 22px}.brand{gap:6px}.brand img{width:32px;height:32px}.brand b{font-size:13px}.shelf-header h1{font-size:42px}.book-grid{grid-template-columns:repeat(auto-fill,minmax(132px,1fr))}}
