@@ -191,33 +191,115 @@ surface.addEventListener('lostpointercapture', event => {
   drag = null;
 });
 const grip = $('resize');
+let resizeFrame, anchor;
+function resizeAnchor() {
+  if (settings.readerLayout !== 'text' || !area.scrollTop) return null;
+  const first = $('lines').firstElementChild;
+  if (!first?.firstChild) return null;
+  const position = document.caretPositionFromPoint(1, lineHeight(first) / 2);
+  if (position?.offsetNode !== first.firstChild) return null;
+  const range = document.createRange();
+  range.setStart(position.offsetNode, position.offset);
+  range.setEnd(position.offsetNode, Math.min(position.offset + 1, position.offsetNode.length));
+  return range;
+}
+function alignAnchor() {
+  const first = $('lines').firstElementChild;
+  if (!anchor || !first?.contains(anchor.startContainer)) return;
+  const height = lineHeight(first);
+  const offset = anchor.getBoundingClientRect().top - first.getBoundingClientRect().top;
+  area.scrollTop = Math.round(offset / height) * height;
+}
+window.addEventListener('resize', alignAnchor);
 grip.addEventListener('pointerdown', event => {
-  resizing = { x: event.screenX, y: event.screenY, width: window.outerWidth, height: window.outerHeight };
-  grip.setPointerCapture(event.pointerId); event.preventDefault();
+  const edge = event.target.dataset.edge;
+  if (!edge || !event.isPrimary || event.button !== 0 || resizing !== null) return;
+  event.preventDefault();
+  event.stopPropagation();
+  wasInside = true;
+  // Ignore the invisible handle while hit-testing the first visible character.
+  grip.classList.add('measuring');
+  anchor = resizeAnchor();
+  grip.classList.remove('measuring');
+  event.target.setPointerCapture(event.pointerId);
+  resizing = event.pointerId;
+  run(api.resize('start', event.screenX, event.screenY, edge));
 });
 grip.addEventListener('pointermove', event => {
-  if (resizing) run(api.resize(resizing.width + event.screenX - resizing.x, resizing.height + event.screenY - resizing.y));
+  if (event.pointerId !== resizing) return;
+  cancelAnimationFrame(resizeFrame);
+  resizeFrame = requestAnimationFrame(() => run(api.resize('move', event.screenX, event.screenY)));
 });
-grip.addEventListener('lostpointercapture', () => { resizing = null; });
+function finishResize(event) {
+  if (event.pointerId !== resizing) return;
+  cancelAnimationFrame(resizeFrame);
+  resizing = null;
+  const captured = anchor;
+  run(api.resize(event.type === 'pointerup' ? 'end' : 'cancel', event.screenX, event.screenY).finally(() => {
+    requestAnimationFrame(() => {
+      if (anchor !== captured || resizing !== null) return;
+      alignAnchor();
+      anchor = null;
+    });
+  }));
+}
+grip.addEventListener('pointerup', finishResize);
+grip.addEventListener('pointercancel', finishResize);
+grip.addEventListener('lostpointercapture', finishResize);
 
 function listChapters() {
   const query = $('chapter-search').value.trim().toLowerCase();
-  const filtered = chapterData.filter(c => c.title.toLowerCase().includes(query));
-  $('chapter-count').textContent = filtered.length ? `${filtered.length} 章${filtered.length > 500 ? ' · 显示前 500 章' : ''}` : '没有匹配的章节。也可按进度跳转。';
-  $('chapter-list').replaceChildren(...filtered.slice(0,500).map(c => {
-    const b = document.createElement('button'); b.textContent = c.title;
-    b.onclick = () => { $('chapter-dialog').close(); run(jumpTo(c.line)); };
-    return b;
-  }));
+  const current = chapterData.findLast(c => c.line <= line);
+  const filtered = query ? chapterData.filter(c => c.title.toLowerCase().includes(query)) : chapterData;
+  const list = $('chapter-list');
+  const fragment = document.createDocumentFragment();
+  let selected;
+  for (const chapter of filtered) {
+    const row = document.createElement('button');
+    row.textContent = row.title = chapter.title;
+    row.dataset.line = chapter.line;
+    if (chapter === current) {
+      row.setAttribute('aria-current', 'location');
+      selected = row;
+    }
+    fragment.append(row);
+  }
+  $('chapter-count').textContent = `${filtered.length} 章`;
+  $('chapter-current').disabled = !current;
+  if (!filtered.length) {
+    const empty = document.createElement('p');
+    empty.textContent = chapterData.length ? '没有匹配的章节' : '未识别到章节，可按 G 跳转';
+    fragment.append(empty);
+  }
+  list.replaceChildren(fragment);
+  list.scrollTop = 0;
+  if (selected) selected.scrollIntoView({ block: 'center', behavior: 'instant' });
 }
+$('chapter-list').addEventListener('click', event => {
+  const row = event.target.closest('button[data-line]');
+  if (!row) return;
+  $('chapter-dialog').close();
+  run(jumpTo(Number(row.dataset.line)));
+});
+$('chapter-current').onclick = () => {
+  $('chapter-search').value = '';
+  listChapters();
+};
 async function openChapters() {
   if (!book || $('chapter-dialog').open || $('jump-dialog').open) return;
-  chapterData = await api.chapters(book.id); $('chapter-search').value = '';
-  listChapters(); $('chapter-dialog').showModal(); $('chapter-search').focus();
+  const id = book.id;
+  const chapters = await api.chapters(id);
+  if (book?.id !== id || $('chapter-dialog').open || $('jump-dialog').open) return;
+  chapterData = chapters;
+  $('chapter-search').value = '';
+  $('chapter-dialog').showModal();
+  $('chapter-search').focus({ preventScroll: true });
+  listChapters();
 }
 function openJump() {
   if (!book || $('jump-dialog').open || $('chapter-dialog').open) return;
   $('jump-line').max = $('jump-range').max = book.total;
+  $('jump-total').textContent = `共 ${book.total} 段`;
   $('jump-line').value = $('jump-range').value = line + 1;
   $('jump-dialog').showModal(); $('jump-line').select();
 }
@@ -241,8 +323,8 @@ document.addEventListener('keydown', e => {
   if (e.altKey || e.ctrlKey || e.metaKey || $('chapter-dialog').open || $('jump-dialog').open) return;
   const map = { ArrowLeft:'previous', PageUp:'page-up', ArrowRight:'next', PageDown:'page-down', ArrowUp:'up', ArrowDown:'down' };
   if (Object.hasOwn(map, e.key)) { e.preventDefault(); return handleKey(map[e.key]); }
-  if (e.key.toLowerCase() === 'c') handleKey('chapters');
-  if (e.key.toLowerCase() === 'g') handleKey('jump');
+  if (e.key.toLowerCase() === 'c') { e.preventDefault(); handleKey('chapters'); }
+  if (e.key.toLowerCase() === 'g') { e.preventDefault(); handleKey('jump'); }
   if (e.key.toLowerCase() === 'b') run(showShelf());
   if (e.key === 'Escape') run(hide());
 });

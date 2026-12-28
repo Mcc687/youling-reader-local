@@ -19,6 +19,21 @@ test('matches real headings and uses zero-based indices', () => {
   ]);
 });
 
+test('remembers the selected TXT directory across restarts, cancellation and missing folders', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'youling-import-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const dir = path.join(root, '本地 书库');
+  fs.mkdirSync(dir);
+  const library = new Library(root);
+  assert.equal(await library.importDirectory(), undefined);
+  library.rememberImport([path.join(dir, '甲.txt'), path.join(dir, '乙.txt')]);
+  library.rememberImport([]);
+  const reopened = new Library(root);
+  assert.equal(await reopened.importDirectory(), dir);
+  fs.rmdirSync(dir);
+  assert.equal(await reopened.importDirectory(), undefined);
+});
+
 test('imports, deduplicates, reopens progress, and removes only the local copy', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'youling-library-'));
   const input = path.join(root, '测试书.txt');

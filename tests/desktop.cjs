@@ -11,7 +11,11 @@ fs.mkdirSync(profile);
 app.setPath('userData', profile);
 const fixture = path.join(root, '灯下测试.txt');
 fs.writeFileSync(fixture, ['第一章 灯下', '<b>这是文本，不是 HTML</b>', ...Array.from({length: 18}, (_, i) => `这是一段用来验证翻页和进度的虚构文字。第 ${i+1} 段。`), '第二章 夜读', '故事结束。'].join('\n'));
-dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [fixture] });
+const picks = [];
+dialog.showOpenDialog = async (_win, options) => {
+  picks.push(options.defaultPath);
+  return picks.length === 1 ? { canceled: false, filePaths: [fixture] } : { canceled: true, filePaths: [] };
+};
 dialog.showMessageBox = async () => ({ response: 1 });
 dialog.showErrorBox = (title, message) => { console.error(title, message); app.exit(1); };
 require('../src/main.cjs');
@@ -43,6 +47,8 @@ app.whenReady().then(async () => {
   await click(shelf, 'import');
   await until(() => js(shelf, 'document.querySelectorAll(".book-card").length === 1'), '导入 TXT');
   await capture(shelf, 'shelf-book');
+  await js(shelf, 'window.localReader.importTxt("auto")');
+  assert.deepEqual(picks, [undefined, root]);
   await js(shelf, 'document.querySelector(".book-cover").click()');
   await until(() => find('reader')?.isVisible(), '打开默认透明浮窗');
   const reader = find('reader');
@@ -51,6 +57,13 @@ app.whenReady().then(async () => {
   assert.equal(await js(reader, 'getComputedStyle(document.querySelector("#surface")).backgroundColor'), 'rgba(37, 38, 33, 0)');
   assert.deepEqual(reader.getContentSize(), [239, 169]);
   assert.equal(reader.isAlwaysOnTop(), true);
+  const initial = reader.getBounds();
+  await js(reader, `(async () => {
+    await window.localReader.resize('start', 300, 200, 'nw');
+    await window.localReader.resize('end', 330, 216);
+  })()`);
+  assert.deepEqual(reader.getBounds(), { x: initial.x + 30, y: initial.y + 16, width: 209, height: 153 });
+  reader.setBounds(initial);
   assert.deepEqual(await js(reader, `(() => {
     const p = document.querySelector('#lines p'), css = getComputedStyle(p);
     return [p.getBoundingClientRect().left, p.getBoundingClientRect().top, css.lineHeight, css.marginBottom];
@@ -114,10 +127,14 @@ app.whenReady().then(async () => {
   await until(() => pos() === 8, '保存翻页进度');
   await click(reader, 'chapters');
   await until(() => js(reader, 'document.querySelectorAll("#chapter-list button").length === 2'), '列出章节');
+  assert.equal(await js(reader, 'document.querySelector("#chapter-list [aria-current]").dataset.line'), '0');
   await js(reader, `(() => { const s=document.querySelector('#chapter-search'); s.value='夜读'; s.dispatchEvent(new Event('input')); })()`);
   assert.equal(await js(reader, 'document.querySelectorAll("#chapter-list button").length'), 1);
   await js(reader, 'document.querySelector("#chapter-list button").click()');
   await until(() => pos() === 20, '目录跳转');
+  await click(reader, 'chapters');
+  await until(() => js(reader, 'document.querySelector("#chapter-list [aria-current]")?.dataset.line === "20"'), '定位到当前章节');
+  await click(reader, 'chapter-close');
   await click(reader, 'jump');
   await js(reader, `(() => { document.querySelector('#jump-line').value='5'; document.querySelector('#jump-form').requestSubmit(); })()`);
   await until(() => pos() === 4, '段落跳转');

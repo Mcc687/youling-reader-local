@@ -1,13 +1,13 @@
 {
   "name": "youling-reader-local",
   "productName": "幽灵阅读器 · 本地版",
-  "version": "1.1.2",
+  "version": "1.1.3",
   "private": true,
   "description": "A local-first Windows TXT reader with a floating reading window",
   "main": "src/main.cjs",
   "scripts": {
     "start": "electron .",
-    "test": "node --test tests/library.test.cjs",
+    "test": "node --test tests/library.test.cjs tests/resize.test.cjs",
     "test:desktop": "electron tests/desktop.cjs",
     "package:win": "node scripts/package-win.cjs"
   },

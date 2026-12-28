@@ -95,6 +95,7 @@ class Library {
     const saved = previous?.settings;
     const settings = saved && !Object.hasOwn(saved, 'readerLayout') ? { ...saved, readerLayout: 'panel' } : saved;
     this.data = { books: [], settings: normalizeSettings(settings), bounds: previous?.bounds ?? null };
+    this.importFile = path.join(root, 'import-folder.json');
     for (const b of Array.isArray(previous?.books) ? previous.books : []) {
       if (b && typeof b.id === 'string' && ID.test(b.id) && typeof b.title === 'string' && Number.isInteger(b.total) && b.total > 0) {
         this.data.books.push({ ...b, line: bounded(b.line, 0, b.total - 1, 0) });
@@ -103,6 +104,17 @@ class Library {
   }
 
   save() { atomicJSON(this.file, this.data); }
+  async importDirectory() {
+    try {
+      const folder = JSON.parse(await fs.promises.readFile(this.importFile, 'utf8'));
+      if (typeof folder === 'string' && path.isAbsolute(folder) && (await fs.promises.stat(folder)).isDirectory()) return folder;
+    } catch { /* Missing, unreadable or stale preference: use the system picker default. */ }
+  }
+  rememberImport(files) {
+    if (!files?.length) return;
+    const folder = path.dirname(files[0]);
+    if (path.isAbsolute(folder)) atomicJSON(this.importFile, folder);
+  }
   list() { return [...this.data.books].sort((a, b) => (b.opened || b.added) - (a.opened || a.added)); }
   info(id) {
     const b = typeof id === 'string' && ID.test(id) && this.data.books.find(x => x.id === id);

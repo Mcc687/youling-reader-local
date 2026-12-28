@@ -9,10 +9,33 @@
     <main class="reading-area" id="reading" tabindex="0" aria-label="书籍正文"><div id="lines"></div><p id="read-error" role="status" hidden></p></main>
     <span id="step-progress" hidden></span>
     <footer class="reader-bottom"><button id="prev" title="上一页 (←)">← 上一页</button><button class="progress-button" id="jump" title="跳转进度 (G)"><span id="progress">0%</span><small id="location">—</small></button><button id="next" title="下一页 (→)">下一页 →</button></footer>
-    <button id="resize" class="resize-grip" title="拖动调整窗口大小" aria-label="拖动调整窗口大小" tabindex="-1"></button>
+    <div id="resize" aria-hidden="true">
+      <i data-edge="n"></i><i data-edge="s"></i><i data-edge="e"></i><i data-edge="w"></i>
+      <i data-edge="ne"></i><i data-edge="nw"></i><i data-edge="se"></i><i data-edge="sw"></i>
+    </div>
     <button id="veil" class="reader-veil" aria-label="双击恢复阅读" hidden></button>
   </div>
   <button id="collapsed" class="reader-collapsed" aria-label="展开阅读浮窗" title="展开阅读浮窗" hidden><img src="icon.svg" alt=""><span>展开</span></button>
-  <dialog id="chapter-dialog" class="reader-dialog" aria-labelledby="chapter-title"><div class="reader-dialog-title"><h2 id="chapter-title">章节目录</h2><button id="chapter-close" class="square" aria-label="关闭目录">×</button></div><input id="chapter-search" type="search" placeholder="搜索章节" aria-label="搜索章节"><p id="chapter-count"></p><div id="chapter-list" class="chapter-list"></div></dialog>
-  <dialog id="jump-dialog" class="reader-dialog" aria-labelledby="jump-title"><form id="jump-form"><div class="reader-dialog-title"><h2 id="jump-title">跳转阅读进度</h2><button id="jump-close" class="square" type="button" aria-label="关闭跳转">×</button></div><label>段落编号 <input id="jump-line" type="number" min="1" required></label><input id="jump-range" type="range" min="1" value="1" aria-label="阅读进度"><button class="primary" type="submit">前往</button></form></dialog>
+  <dialog id="chapter-dialog" class="reader-dialog" aria-labelledby="chapter-title">
+    <div class="reader-dialog-title">
+      <h2 id="chapter-title">章节目录</h2>
+      <span id="chapter-count"></span>
+      <button id="chapter-current" title="回到当前章节">当前</button>
+      <button id="chapter-close" class="square" aria-label="关闭目录">×</button>
+    </div>
+    <input id="chapter-search" type="search" placeholder="搜索章节" aria-label="搜索章节" autocomplete="off">
+    <div id="chapter-list" class="chapter-list"></div>
+  </dialog>
+  <dialog id="jump-dialog" class="reader-dialog" aria-labelledby="jump-title">
+    <form id="jump-form">
+      <div class="reader-dialog-title">
+        <h2 id="jump-title">跳转进度</h2>
+        <span id="jump-total"></span>
+        <button id="jump-close" class="square" type="button" aria-label="关闭跳转">×</button>
+      </div>
+      <label><span>段落</span><input id="jump-line" type="number" min="1" required></label>
+      <input id="jump-range" type="range" min="1" value="1" aria-label="阅读进度">
+      <button class="primary" type="submit">前往</button>
+    </form>
+  </dialog>
 </body></html>

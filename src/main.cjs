@@ -2,6 +2,7 @@ const { app, BrowserWindow, dialog, globalShortcut, Menu, nativeImage, protocol,
 const fs = require('node:fs');
 const path = require('node:path');
 const { Library, normalizeSettings, schemes, ghostReading } = require('./library.cjs');
+const { resizeBounds } = require('./resize.cjs');
 
 app.setName('Youling Reader Local');
 app.setAppUserModelId('local.youling.reader');
@@ -56,7 +57,7 @@ function handle(channel, kinds, fn) {
 
 function readerDimensions() {
   return settings().readerLayout === 'text'
-    ? { width: 239, height: 169, minWidth: 180, minHeight: 136 }
+    ? { width: 239, height: 169, minWidth: 160, minHeight: 120 }
     : { width: 580, height: 480, minWidth: 320, minHeight: 240 };
 }
 function validBounds(b, area) {
@@ -180,9 +181,13 @@ function registerKeys() {
 function setupIpc() {
   handle('library:get', ['library'], summary);
   handle('library:import', ['library'], async encoding => {
-    const pick = await dialog.showOpenDialog(shelf, { title: '导入 TXT', properties: ['openFile', 'multiSelections'], filters: [{ name: '文本文件', extensions: ['txt'] }] });
+    const defaultPath = await library.importDirectory();
+    const pick = await dialog.showOpenDialog(shelf, { title: '导入 TXT', ...(defaultPath ? { defaultPath } : {}),
+      properties: ['openFile', 'multiSelections'], filters: [{ name: '文本文件', extensions: ['txt'] }] });
     const result = { added: 0, duplicates: 0, failures: [] };
     if (!pick.canceled) {
+      try { library.rememberImport(pick.filePaths); }
+      catch { console.warn('未能保存导入目录，将继续导入。'); }
       for (const filename of pick.filePaths) {
         try { const { duplicate } = await library.importTxt(filename, encoding); result[duplicate ? 'duplicates' : 'added']++; }
         catch (err) { result.failures.push(`${path.basename(filename)}：${err.message}`); }
@@ -238,9 +243,19 @@ function setupIpc() {
   handle('reader:hide', ['reader'], () => reader?.hide());
   handle('reader:idle', ['reader'], hideIdle);
   handle('reader:expand', ['reader'], expand);
-  handle('reader:resize', ['reader'], (width, height) => {
-    if (!reader || collapsed || !Number.isFinite(width) || !Number.isFinite(height)) return;
-    reader.setBounds(validBounds({ ...reader.getBounds(), width: Math.round(width), height: Math.round(height) }));
+  let sizing;
+  handle('reader:resize', ['reader'], (phase, x, y, edge) => {
+    if (phase === 'cancel') { sizing = null; return; }
+    if (!reader || collapsed || !Number.isFinite(x) || !Number.isFinite(y)) return;
+    if (phase === 'start' && ['n','s','w','e','nw','ne','sw','se'].includes(edge)) {
+      const bounds = reader.getBounds();
+      sizing = { window: reader, bounds, x, y, edge, area: screen.getDisplayMatching(bounds).workArea };
+      return;
+    }
+    if (sizing?.window !== reader || (phase !== 'move' && phase !== 'end')) return;
+    const next = resizeBounds(sizing.bounds, sizing.edge, x - sizing.x, y - sizing.y, sizing.area, readerDimensions());
+    reader.setBounds(next);
+    if (phase === 'end') { sizing = null; rememberBounds(); }
   });
   handle('reader:move', ['reader'], (grabX, grabY, screenX, screenY) => {
     if (!reader || collapsed || settings().readerLayout !== 'text' ||
