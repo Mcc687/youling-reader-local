@@ -111,12 +111,14 @@ app.whenReady().then(async () => {
     f.readerLayout.value='panel'; f.showMode.value='always'; f.backgroundOpacity.value='100';
     f.theme.value='paper'; f.theme.dispatchEvent(new Event('change'));
     f.pageSize.value='8'; f.autoDock.checked=true; f.globalKeys.checked=true;
-    for(const key of ['quit','previous','next','up','down']) f.namedItem('key-'+key).value='';
+    f.namedItem('key-quit').value='Alt+Shift+F11';
     f.namedItem('key-boss').value='Alt+Shift+F10';
     document.querySelector('#settings-form').requestSubmit();
   })()`);
   await until(() => js(shelf, '!document.querySelector("#settings").open'), '保存设置');
   assert.equal(globalShortcut.isRegistered('Alt+Shift+F10'), true);
+  assert.equal(globalShortcut.isRegistered('Alt+Shift+F11'), true);
+  for (const key of ['Left', 'Right', 'Up', 'Down']) assert.equal(globalShortcut.isRegistered(key), false);
   await js(shelf, 'document.querySelector(".book-cover").click()');
   await until(() => find('reader')?.isVisible(), '打开阅读浮窗');
   await until(() => js(reader, 'document.querySelectorAll("#lines p").length === 8'), '渲染正文');

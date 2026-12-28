@@ -213,14 +213,11 @@ function registerKeys() {
   globalShortcut.unregisterAll();
   keyFailures = [];
   if (!settings().globalKeys) return;
-  for (const [action, key] of Object.entries(settings().shortcuts)) {
+  const { boss, quit } = settings().shortcuts;
+  for (const [key, callback] of [[boss, toggleReader], [quit, () => app.quit()]]) {
     if (!key) continue;
     try {
-      const ok = globalShortcut.register(key, () => {
-        if (action === 'boss') toggleReader();
-        else if (action === 'quit') app.quit();
-        else if (reader?.isVisible() && !collapsed) notify(reader, 'reader:key', action);
-      });
+      const ok = globalShortcut.register(key, callback);
       if (!ok) keyFailures.push(key);
     } catch { keyFailures.push(key); }
   }

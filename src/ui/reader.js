@@ -329,6 +329,7 @@ function handleKey(action) {
   }
 }
 document.addEventListener('keydown', e => {
+  if (!document.hasFocus() || document.hidden || surface.hidden) return;
   if (e.altKey || e.ctrlKey || e.metaKey || $('chapter-dialog').open || $('jump-dialog').open) return;
   const map = { ArrowLeft:'previous', PageUp:'page-up', ArrowRight:'next', PageDown:'page-down', ArrowUp:'up', ArrowDown:'down' };
   if (Object.hasOwn(map, e.key)) { e.preventDefault(); return handleKey(map[e.key]); }

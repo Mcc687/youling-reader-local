@@ -1,7 +1,7 @@
 const api = window.localReader;
 const $ = id => document.getElementById(id);
 let books = [], settings, schemes, ghostReading;
-const actions = ['boss', 'quit', 'previous', 'next', 'up', 'down'];
+const actions = ['boss', 'quit'];
 const fields = ['readerLayout','theme','background','foreground','fontSize','lineHeight','pageSize','opacity','textOpacity','backgroundOpacity','showMode','alwaysOnTop','taskbar','autoDock','globalKeys','openAtLogin'];
 const notice = (message, error = false) => {
   $('notice').textContent = message;

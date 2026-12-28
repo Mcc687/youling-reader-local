@@ -76,6 +76,17 @@ test('keeps exact overlay metrics across saves and preserves custom presets', ()
   assert.equal(custom.textOpacity, 64);
 });
 
+test('old global arrows are discarded while custom hide and quit bindings survive', () => {
+  const keys = { boss: '`', quit: 'Ctrl+`' };
+  const migrated = normalizeSettings({ globalKeys: true, shortcuts: {
+    ...keys, previous: 'Left', next: 'Right', up: 'Up', down: 'Down',
+  } });
+  assert.equal(migrated.globalKeys, true);
+  assert.deepEqual(migrated.shortcuts, keys);
+  assert.deepEqual(normalizeSettings(migrated).shortcuts, keys);
+  assert.deepEqual(normalizeSettings({ shortcuts: { boss: 'Down', quit: 'Ctrl+Left' } }).shortcuts, { boss: '', quit: '' });
+});
+
 test('normalizes persisted settings and rejects invalid colors or sizing', () => {
   const result = normalizeSettings({ theme: 'paper', fontSize: 500, opacity: 0, background: 'url(https://example.invalid)', globalKeys: true, shortcuts: { boss: 'Ctrl+F10', quit: '' } });
   assert.equal(result.fontSize, 42); assert.equal(result.opacity, 20); assert.equal(result.background, '#252621');

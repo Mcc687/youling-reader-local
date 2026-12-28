@@ -10,7 +10,7 @@ const schemes = Object.freeze({
   mist: { background: '#e1e8df', foreground: '#293b34' },
   contrast: { background: '#101820', foreground: '#f4f7fa' },
 });
-const shortcuts = Object.freeze({ boss: 'Alt+`', previous: 'Left', next: 'Right', up: 'Up', down: 'Down', quit: 'Ctrl+`' });
+const shortcuts = Object.freeze({ boss: 'Alt+`', quit: 'Ctrl+`' });
 const panelReading = Object.freeze({
   readerLayout: 'panel', theme: 'dusk', ...schemes.dusk, opacity: 100, textOpacity: 100, backgroundOpacity: 100,
   fontSize: 19, lineHeight: 175, pageSize: 16, alwaysOnTop: true, taskbar: false, autoDock: false, showMode: 'always',
@@ -42,6 +42,7 @@ function normalizeSettings(raw = {}) {
     globalKeys: raw.globalKeys === true, openAtLogin: raw.openAtLogin === true,
     shortcuts: Object.fromEntries(Object.entries(shortcuts).map(([k, d]) => {
       const v = keys[k];
+      if (typeof v === 'string' && /(?:^|\+)\s*(?:arrow)?(?:left|right|up|down)\s*$/i.test(v)) return [k, ''];
       return [k, typeof v === 'string' && /^[A-Za-z0-9+`\- ]{0,38}$/.test(v) ? v.trim() : d];
     })),
   };
