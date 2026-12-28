@@ -2,7 +2,7 @@ const { app, BrowserWindow, dialog, globalShortcut, Menu, nativeImage, protocol,
 const fs = require('node:fs');
 const path = require('node:path');
 const { Library, normalizeSettings, schemes, ghostReading } = require('./library.cjs');
-const { resizeBounds } = require('./resize.cjs');
+const { resizeBounds, fitBounds } = require('./resize.cjs');
 
 app.setName('Youling Reader Local');
 app.setAppUserModelId('local.youling.reader');
@@ -60,21 +60,56 @@ function readerDimensions() {
     ? { width: 239, height: 169, minWidth: 160, minHeight: 120 }
     : { width: 580, height: 480, minWidth: 320, minHeight: 240 };
 }
-function validBounds(b, area) {
+let dialogBounds = null, clipSize = null;
+function validBounds(b, area, partial = settings().readerLayout === 'text') {
   if (!b || !['x','y','width','height'].every(k => Number.isInteger(b[k]))) return {};
-  area ??= screen.getDisplayMatching(b).workArea;
-  const { minWidth, minHeight } = readerDimensions();
-  const width = Math.min(area.width, Math.max(minWidth, b.width));
-  const height = Math.min(area.height, Math.max(minHeight, b.height));
-  return { x: Math.max(area.x, Math.min(b.x, area.x + area.width - width)),
-    y: Math.max(area.y, Math.min(b.y, area.y + area.height - height)), width, height };
+  area ??= readerArea(b);
+  return fitBounds(b, area, readerDimensions(), partial);
+}
+function readerArea(bounds) {
+  return screen.getDisplayNearestPoint({ x: bounds.x + Math.floor(bounds.width / 2), y: bounds.y + 10 }).workArea;
+}
+function clipReader() {
+  if (process.platform !== 'win32' || !reader || reader.isDestroyed()) return;
+  const b = reader.getBounds();
+  const area = readerArea(b);
+  const height = area.y + area.height - b.y;
+  // Don't intercept clicks on the taskbar or paint onto a lower display.
+  if (!collapsed && settings().readerLayout === 'text' && height > 0 && height < b.height) {
+    if (clipSize?.width === b.width && clipSize.height === height) return;
+    clipSize = { width: b.width, height };
+    reader.setShape([{ x: 0, y: 0, ...clipSize }]);
+  } else if (clipSize) {
+    clipSize = null;
+    reader.setShape([]);
+  }
+}
+function placeReader(bounds, partial = true) {
+  const next = validBounds(bounds, readerArea(bounds), partial && settings().readerLayout === 'text');
+  reader.setBounds(next);
+  clipReader();
+}
+function setDialogVisible(show) {
+  if (!reader || collapsed) return;
+  if (show && !dialogBounds && settings().readerLayout === 'text') {
+    const b = reader.getBounds(), area = readerArea(b);
+    if (b.y + b.height > area.y + area.height) {
+      dialogBounds = b;
+      placeReader(b, false);
+    }
+  } else if (!show && dialogBounds) {
+    const b = dialogBounds;
+    dialogBounds = null;
+    placeReader(b);
+  }
 }
 function saveReaderBounds() {
-  library.data.bounds = { ...(collapsed?.bounds || reader.getBounds()), readerLayout: settings().readerLayout };
+  library.data.bounds = { ...(dialogBounds || collapsed?.bounds || reader.getBounds()), readerLayout: settings().readerLayout };
   library.save();
 }
 function rememberBounds() {
   if (!reader || reader.isDestroyed() || collapsed || quitting) return;
+  clipReader();
   clearTimeout(boundsTimer);
   boundsTimer = setTimeout(() => {
     if (collapsed || !reader || reader.isDestroyed()) return;
@@ -99,15 +134,15 @@ function expand() {
   reader.setResizable(true);
   const { minWidth, minHeight } = readerDimensions();
   reader.setMinimumSize(minWidth, minHeight);
-  reader.setBounds(validBounds(old));
   collapsed = null;
+  placeReader(old);
   configureReader();
   notify(reader, 'reader:collapse', null);
 }
 function shrink(kind, side) {
   if (!reader || collapsed) return;
   const bounds = reader.getBounds();
-  const area = screen.getDisplayMatching(bounds).workArea;
+  const area = readerArea(bounds);
   const width = kind === 'icon' ? 54 : 44;
   const height = kind === 'icon' ? 54 : 108;
   const x = side === 'left' ? area.x : side === 'right' ? area.x + area.width - width : bounds.x;
@@ -115,6 +150,7 @@ function shrink(kind, side) {
   reader.setMinimumSize(width, height);
   reader.setBounds({ x, y: Math.max(area.y, Math.min(bounds.y, area.y + area.height - height)), width, height });
   reader.setResizable(false);
+  clipReader();
   reader.setOpacity(1);
   notify(reader, 'reader:collapse', kind);
 }
@@ -132,7 +168,7 @@ function toggleReader() {
 function hideIdle() {
   if (!reader?.isVisible() || collapsed) return;
   const b = reader.getBounds();
-  const a = screen.getDisplayMatching(b).workArea;
+  const a = readerArea(b);
   if (settings().autoDock && b.x <= a.x + 12) return shrink('dock', 'left');
   if (settings().autoDock && b.x + b.width >= a.x + a.width - 12) return shrink('dock', 'right');
   if (settings().showMode === 'icon') shrink('icon');
@@ -151,7 +187,12 @@ function openBook(id) {
       skipTaskbar: !settings().taskbar, alwaysOnTop: settings().alwaysOnTop, ...validBounds(bounds) });
     reader.on('move', rememberBounds);
     reader.on('resize', rememberBounds);
-    reader.once('ready-to-show', reveal);
+    reader.once('ready-to-show', () => {
+      if (bounds && Number.isInteger(bounds.x) && Number.isInteger(bounds.y) && Number.isInteger(bounds.width) && Number.isInteger(bounds.height)) {
+        placeReader(bounds);
+      }
+      reveal();
+    });
     configureReader();
   } else {
     notify(reader, 'reader:book', currentInfo());
@@ -201,12 +242,13 @@ function setupIpc() {
     const { response } = await dialog.showMessageBox(shelf, { type: 'question', message: `从书架移除《${book.title}》？`,
       detail: '应用中的正文副本和阅读进度将被删除。原始 TXT 文件会保留。', buttons: ['取消', '移除'], cancelId: 0, defaultId: 0 });
     if (response === 1) {
-      if (current === id) { current = null; if (reader) { expand(); reader.destroy(); reader = null; } }
+      if (current === id) { current = null; if (reader) { expand(); reader.destroy(); reader = null; dialogBounds = null; clipSize = null; } }
       library.remove(id);
     }
     return library.list();
   });
   handle('library:settings', ['library'], (raw, resetSize) => {
+    setDialogVisible(false);
     const previous = settings();
     library.data.settings = normalizeSettings(raw);
     if (app.isPackaged && previous.openAtLogin !== settings().openAtLogin) {
@@ -217,7 +259,7 @@ function setupIpc() {
     if (reader && resize) {
       const { width, height, minWidth, minHeight } = readerDimensions();
       reader.setMinimumSize(minWidth, minHeight);
-      reader.setBounds(validBounds({ ...reader.getBounds(), width, height }));
+      placeReader({ ...reader.getBounds(), width, height });
       saveReaderBounds();
     } else {
       if (resize && library.data.bounds) {
@@ -243,13 +285,14 @@ function setupIpc() {
   handle('reader:hide', ['reader'], () => reader?.hide());
   handle('reader:idle', ['reader'], hideIdle);
   handle('reader:expand', ['reader'], expand);
+  handle('reader:dialog', ['reader'], show => setDialogVisible(show === true));
   let sizing;
   handle('reader:resize', ['reader'], (phase, x, y, edge) => {
     if (phase === 'cancel') { sizing = null; return; }
     if (!reader || collapsed || !Number.isFinite(x) || !Number.isFinite(y)) return;
     if (phase === 'start' && ['n','s','w','e','nw','ne','sw','se'].includes(edge)) {
       const bounds = reader.getBounds();
-      sizing = { window: reader, bounds, x, y, edge, area: screen.getDisplayMatching(bounds).workArea };
+      sizing = { window: reader, bounds, x, y, edge, area: readerArea(bounds) };
       return;
     }
     if (sizing?.window !== reader || (phase !== 'move' && phase !== 'end')) return;
@@ -266,12 +309,22 @@ function setupIpc() {
     const x = cursor.x - Math.round(Math.max(0, Math.min(grabX, bounds.width)));
     const y = cursor.y - Math.round(Math.max(0, Math.min(grabY, bounds.height)));
     const position = validBounds({ ...bounds, x, y }, area);
-    reader.setPosition(position.x, position.y);
+    if (position.width !== bounds.width || position.height !== bounds.height) reader.setBounds(position);
+    else reader.setPosition(position.x, position.y);
+    clipReader();
   });
   handle('reader:menu', ['reader'], () => new Promise(resolve => {
     const items = [
       { label: '章节目录', click: () => notify(reader, 'reader:key', 'chapters') },
       { label: '跳转阅读进度', click: () => notify(reader, 'reader:key', 'jump') },
+      ...(settings().readerLayout === 'text' ? [
+        { type: 'separator' },
+        { label: '底部只露一半', click: () => {
+          const b = reader.getBounds(), area = readerArea(b);
+          placeReader({ ...b, y: area.y + area.height - Math.ceil(b.height / 2) });
+        } },
+        { label: '移回屏幕内', click: () => placeReader(reader.getBounds(), false) },
+      ] : []),
       { type: 'separator' },
       { label: '打开书架与设置', click: () => { expand(); reader.hide(); showShelf(); } },
       { label: '隐藏浮窗', click: () => reader.hide() },
@@ -307,6 +360,14 @@ else {
     });
     library = new Library(app.getPath('userData'));
     setupIpc(); registerKeys();
+    const restorePosition = () => {
+      if (!reader || reader.isDestroyed() || collapsed) return;
+      clipSize = null;
+      if (process.platform === 'win32') reader.setShape([]);
+      placeReader(reader.getBounds(), !dialogBounds);
+    };
+    screen.on('display-removed', restorePosition);
+    screen.on('display-metrics-changed', restorePosition);
     const trayIcon = nativeImage.createFromPath(path.join(assetRoot, 'icon.png')).resize({ width: 24, height: 24 });
     tray = new Tray(trayIcon);
     tray.setToolTip('幽灵阅读器 · 本地版');

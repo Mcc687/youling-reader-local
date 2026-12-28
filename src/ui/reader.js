@@ -293,6 +293,7 @@ async function openChapters() {
   chapterData = chapters;
   $('chapter-search').value = '';
   $('chapter-dialog').showModal();
+  run(api.dialogVisible(true));
   $('chapter-search').focus({ preventScroll: true });
   listChapters();
 }
@@ -302,6 +303,12 @@ function openJump() {
   $('jump-total').textContent = `共 ${book.total} 段`;
   $('jump-line').value = $('jump-range').value = line + 1;
   $('jump-dialog').showModal(); $('jump-line').select();
+  run(api.dialogVisible(true));
+}
+for (const dialog of [$('chapter-dialog'), $('jump-dialog')]) {
+  dialog.addEventListener('close', () => {
+    if (!$('chapter-dialog').open && !$('jump-dialog').open) run(api.dialogVisible(false));
+  });
 }
 function handleKey(action) {
   if ($('chapter-dialog').open || $('jump-dialog').open) return;

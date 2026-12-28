@@ -12,7 +12,7 @@ contextBridge.exposeInMainWorld('localReader', Object.freeze({
   onLibraryChanged: watch('library:changed'),
   currentBook: call('reader:get'), page: call('reader:page'), chapters: call('reader:chapters'), saveLine: call('reader:save'),
   showShelf: call('reader:shelf'), hide: call('reader:hide'), idle: call('reader:idle'), expand: call('reader:expand'), menu: call('reader:menu'),
-  resize: call('reader:resize'), move: call('reader:move'),
+  resize: call('reader:resize'), move: call('reader:move'), dialogVisible: call('reader:dialog'),
   onBook: watch('reader:book'), onSettings: watch('reader:settings'), onKey: watch('reader:key'),
   onCollapse: watch('reader:collapse'), onReveal: watch('reader:reveal'),
 }));
