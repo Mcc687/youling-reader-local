@@ -1,7 +1,7 @@
 {
   "name": "youling-reader-local",
   "productName": "幽灵阅读器 · 本地版",
-  "version": "1.1.4",
+  "version": "1.1.5",
   "private": true,
   "description": "A local-first Windows TXT reader with a floating reading window",
   "main": "src/main.cjs",

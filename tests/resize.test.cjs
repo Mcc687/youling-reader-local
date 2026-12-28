@@ -1,10 +1,33 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { resizeBounds, fitBounds } = require('../src/resize.cjs');
+const { resizeBounds, fitBounds, savedBounds, restoreBounds } = require('../src/resize.cjs');
 const start = { x: -600, y: 200, width: 239, height: 169 };
 const area = { x: -1000, y: 0, width: 1000, height: 800 };
 const limits = { minWidth: 160, minHeight: 120 };
 const resize = (edge, x, y) => resizeBounds(start, edge, x, y, area, limits);
+
+test('normal, half-visible, and manually clipped positions survive a JSON round trip', () => {
+  for (const y of [200, 715, 729, 760]) {
+    const b = { ...start, y };
+    const stored = JSON.parse(JSON.stringify(savedBounds(b, area, 'text')));
+    assert.deepEqual(restoreBounds(stored, area, limits, 'text'), b);
+    assert.equal(stored.bottomVisible, y === 200 ? undefined : area.height - y);
+  }
+});
+
+test('preserves the half visible above a moved taskbar and clamps to the remaining monitor', () => {
+  const saved = savedBounds({ ...start, height:136, y:732 }, area, 'text');
+  const work = { x:0, y:20, width:1920, height:980 };
+  assert.deepEqual(restoreBounds(saved, work, limits, 'text'), { x:0, y:932, width:239, height:136 });
+  assert.equal(restoreBounds(saved, work, limits, 'panel').y, 732);
+  assert.equal(restoreBounds(saved, { ...work, height:120 }, limits, 'text').y, 80);
+});
+
+test('old bounds and invalid visibility fields use the original coordinates', () => {
+  for (const bottomVisible of [undefined, null, -1, 0, 200, '85']) {
+    assert.deepEqual(restoreBounds({ ...start, readerLayout:'text', bottomVisible }, area, limits, 'text'), start);
+  }
+});
 
 for (const edge of ['n','s','e','w','ne','nw','se','sw']) {
   test('resize ' + edge + ' keeps opposite edges anchored', () => {

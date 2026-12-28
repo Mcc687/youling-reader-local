@@ -9,6 +9,26 @@ function fitBounds(b, area, minimum, partial = false) {
     y: Math.max(area.y, Math.min(b.y, area.y + area.height - visible)), width, height };
 }
 
+// Store the full window, including the part clipped below the taskbar.
+function savedBounds({ x, y, width, height }, area, readerLayout) {
+  const saved = { x, y, width, height, readerLayout };
+  const visible = area.y + area.height - y;
+  if (readerLayout === 'text' && visible > 0 && visible < height) saved.bottomVisible = visible;
+  return saved;
+}
+
+function restoreBounds(saved, area, minimum, layout) {
+  const partial = layout === 'text';
+  const bounds = fitBounds(saved, area, minimum, partial);
+  const visible = saved.bottomVisible;
+  if (partial && saved.readerLayout === layout && Number.isInteger(visible) && visible > 0 && visible < saved.height) {
+    // Keep the visible fraction if the new monitor cannot fit the original height.
+    const scaled = Math.round(visible * bounds.height / saved.height);
+    bounds.y = area.y + area.height - Math.min(bounds.height, Math.max(gripHeight, scaled));
+  }
+  return bounds;
+}
+
 function resizeBounds(start, edge, dx, dy, area, minimum) {
   const clamp = (value, min, max) => Math.max(min, Math.min(max, Math.round(value)));
   let { x, y } = start;
@@ -22,4 +42,4 @@ function resizeBounds(start, edge, dx, dy, area, minimum) {
   return { x, y, width: right - x, height: bottom - y };
 }
 
-module.exports = { resizeBounds, fitBounds };
+module.exports = { resizeBounds, fitBounds, savedBounds, restoreBounds };

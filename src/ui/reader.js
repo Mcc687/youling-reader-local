@@ -178,9 +178,11 @@ surface.addEventListener('pointerdown', event => {
 function moveDrag(event) {
   const current = drag;
   if (!current || event.pointerId !== current.pointerId) return;
-  if (current.screenX === event.screenX && current.screenY === event.screenY) return;
+  const end = event.type === 'pointerup';
+  if (current.screenX === event.screenX && current.screenY === event.screenY && !(end && current.moved)) return;
+  current.moved = true;
   current.screenX = event.screenX; current.screenY = event.screenY;
-  run(api.move(current.x, current.y, event.screenX, event.screenY));
+  run(api.move(current.x, current.y, event.screenX, event.screenY, end));
 }
 surface.addEventListener('pointermove', event => {
   if (event.buttons & 1) moveDrag(event);
